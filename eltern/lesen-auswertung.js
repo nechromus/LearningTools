@@ -4,7 +4,7 @@
 // Namen der Fragetypen (Lernpfad des Lese-Chats). Neue Typen zeigt die App mit ihrer Kennung.
 export const TYP_NAMEN = {
   A1: 'Mit anderen Worten wiederfinden', A2: 'Die gesuchte Angabe finden', A3: 'Auf kleine Wörter achten', A4: 'Schwierige Wörter nachschlagen',
-  B1: 'Reihenfolge', B2: 'Ursache und Folge', B3: 'Wer oder was ist gemeint?', C1: 'Schlussfolgern'
+  B1: 'Reihenfolge', B2: 'Ursache und Folge', B3: 'Wer oder was ist gemeint?', C1: 'Schlussfolgern', E1: 'Entscheidung begründen'
 };
 export const typName = (t) => TYP_NAMEN[t] || t;
 export const ANTWORT_TEXT = { gleich: 'Mehr davon', art: 'Andere Geschichte derselben Art', anders: 'Lieber etwas ganz anderes', weiss_nicht: 'Weiß nicht' };
@@ -306,4 +306,40 @@ export function leseAblauf(k, q, t) {
   // „Kommt später noch einmal“ steht im Protokoll vor dem Ende, gehört aber dahinter
   const z = r.filter(x => x.art === 'zurueck');
   return { schritte: [...r.filter(x => x.art !== 'zurueck'), ...z], wortlaut };
+}
+
+// ---------- Entscheidungskarte (Auftrag 77, Fragetyp E1) ----------
+// Ablauf aus dem Protokoll und der Entscheidung im Text (t.entscheidung, kann fehlen). Gründe im Protokoll: r0 (richtig), f0, f1.
+// Absatz-Nummern im Protokoll zählen die sichtbaren Absätze.
+export function entscheidungAblauf(k, t) {
+  const s = k.start || {}, e = t && t.entscheidung && t.entscheidung.schluessel === s.entscheidung ? t.entscheidung : null;
+  const opt = (w) => e ? (e.optionen || []).find(o => o.wahl === w) : null;
+  const sek = (ms) => `${(ms / 1000).toFixed(1).replace('.', ',')} s`;
+  const grund = (w, id) => { const o = opt(w); if (!o || !o.gruende) return null; return id === 'r0' ? o.gruende.richtig : ((o.gruende.falsch || [])[Number(String(id).slice(1))] || {}).t || null; };
+  const r = [{ art: 'start', t: s.t, titel: 'Entscheidung beginnt', text: e ? e.frage : null, zusatz: [`Schlüssel ${s.entscheidung}`, `Gerüst ${s.geruest || '–'}`].join(' · ') }];
+  let wahl = null;
+  for (const x of k.ereignisse.slice(1)) {
+    switch (x.typ) {
+      case 'lese_versuch': {
+        if (x.wahl_e && x.wahl_e !== wahl) { wahl = x.wahl_e; const o = opt(wahl); r.push({ art: 'wahl', titel: `Gewählt: ${o ? o.satz || o.text : wahl}`, klein: false }); }
+        const g = grund(wahl, x.gewaehlt);
+        r.push({ art: 'antwort', t: x.t, titel: `Grund, ${x.versuch}. Versuch nach ${sek(x.ms || 0)}`, text: g ? `„${g}“` : x.gewaehlt, ok: !!x.richtig, zusatz: x.richtig ? 'richtig' : 'falsch',
+          andere: (x.gezeigt || []).filter(id => id !== x.gewaehlt).map(id => ({ id, t: grund(wahl, id), richtig: id === 'r0' })) });
+        if (!x.richtig && x.versuch === 1) { const o = opt(wahl), f = o && o.gruende && (o.gruende.falsch || [])[Number(String(x.gewaehlt).slice(1))]; r.push({ art: 'hinweis', titel: 'Hinweis: „Noch nicht.“', text: f ? f.hinweis : null }); }
+        break;
+      }
+      case 'lese_lesestopp': r.push({ art: 'stopp', t: x.t, titel: 'Lesestopp (Antwort unter 3 s, kurz warten)', klein: true }); break;
+      case 'lese_zu_schnell': r.push({ art: 'stopp', t: x.t, titel: `Zu schnell: 2. Grund falsch nach ${sek(x.ms || 0)}, zählt nicht`, klein: true }); break;
+      case 'lese_aufloesung': { const o = opt(wahl); r.push({ art: 'aufloesung', t: x.t, titel: 'Grund nicht gefunden, die App zeigt ihn', text: o && o.gruende ? o.gruende.richtig : null }); break; }
+      case 'lese_beleg': r.push({ art: 'beleg', t: x.t, titel: `Wo steht das? Absatz ${x.absatz + 1}`, ok: !!x.richtig, zusatz: x.richtig ? 'richtig' : 'falsch', klein: true }); break;
+      case 'lese_nachschlagen': r.push({ art: 'wort', t: x.t, titel: `Wort nachgeschlagen: „${x.wort}“`, klein: true }); break;
+      case 'lese_hintergrund': r.push({ art: 'weg', t: x.t, titel: `${sek(x.ms || 0)} in einer anderen App`, klein: true }); break;
+      case 'lese_karte_abbruch': r.push({ art: 'abbruch', t: x.t, titel: 'Abgebrochen', text: { start: 'über „Start“ verlassen', hintergrund: 'App im Hintergrund beendet', app_neu: 'App neu gestartet' }[x.grund] || x.grund }); break;
+      case 'lese_karte_ende':
+        r.push({ art: 'ende', t: x.t, titel: { voll: 'Entschieden: Grund und Absatz gleich gefunden', hinweis: 'Entschieden mit Hinweis', aufloesung: 'Entschieden, Grund nicht gefunden' }[x.ergebnis] || x.ergebnis,
+          text: x.lohn ? `+${Math.round(x.lohn / 6) / 10} Min. Bildschirmzeit`.replace('.', ',') : 'ohne Bildschirmzeit', zusatz: `${x.sekunden || 0} s für die Karte`, ok: x.ergebnis !== 'aufloesung' });
+        break;
+    }
+  }
+  return { schritte: r, wortlaut: !!e };
 }

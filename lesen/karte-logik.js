@@ -10,6 +10,7 @@ export const RUNDE = 5;
 export const SCHNELL_MS = 3000;        // Lesestopp nach einem Fehler in unter 3 s
 export const STOPP_MS = 5000;          // „Weiter“ erst nach 5 s
 
+import { absText } from './entscheidung.js';
 const norm = (s) => String(s || '').replace(/\s+/g, ' ').trim();
 
 // ---------- Inhalt prüfen ----------
@@ -30,7 +31,8 @@ export function inhaltPruefen(roh) {
     if (!storyIds.has(t.story)) { f('storyline'); continue; }
     if (!Array.isArray(t.absaetze) || !t.absaetze.length) { f('absaetze'); continue; }
     if (!Array.isArray(t.saetze) || t.saetze.length !== t.absaetze.length) { f('saetze'); continue; }
-    if (t.saetze.some((s, i) => !Array.isArray(s) || norm(s.join(' ')) !== norm(t.absaetze[i]))) { f('saetze-text'); continue; }
+    if (t.absaetze.some(a => typeof a !== 'string' && !(a && typeof a.text === 'string' && a.wenn))) { f('absaetze'); continue; }
+    if (t.saetze.some((s, i) => !Array.isArray(s) || norm(s.join(' ')) !== norm(absText(t.absaetze[i])))) { f('saetze-text'); continue; }
     if (t.story === 'retro' && !(t.bild && (t.bild.datei || t.bild.svg))) { f('bild'); continue; } // 57c: Zeitreise nur mit Bild
     texte[id] = t;
   }
@@ -58,10 +60,10 @@ export function inhaltPruefen(roh) {
 // fs = { erledigt: { frageId: true }, zurueck: { frageId: { karte, t } }, karte (laufende Nummer), typen: { typ: { lvl, hist } } }
 export function fortschrittVon(x) {
   const f = x && typeof x === 'object' ? x : {};
-  return { erledigt: f.erledigt || {}, zurueck: f.zurueck || {}, karte: f.karte || 0, typen: f.typen || {}, nachschlagTipp: !!f.nachschlagTipp, letzteStory: f.letzteStory || null, runde: f.runde || null, gelesen: f.gelesen || {}, gefragt: f.gefragt || {}, heute: f.heute || null, frei: null, fertig: f.fertig || {}, freiSeit: f.freiSeit || {}, morgen: f.morgen || {} };
+  return { erledigt: f.erledigt || {}, zurueck: f.zurueck || {}, karte: f.karte || 0, typen: f.typen || {}, nachschlagTipp: !!f.nachschlagTipp, letzteStory: f.letzteStory || null, runde: f.runde || null, gelesen: f.gelesen || {}, gefragt: f.gefragt || {}, heute: f.heute || null, frei: null, fertig: f.fertig || {}, freiSeit: f.freiSeit || {}, morgen: f.morgen || {}, andersAngeboten: f.andersAngeboten || {} };
 }
 const textFragen = (inh, textId) => Object.values(inh.fragen).filter(q => q.text === textId).sort((a, b) => a.id < b.id ? -1 : 1);
-const storyTexte = (inh, story) => Object.values(inh.texte).filter(t => t.story === story).sort((a, b) => a.beat - b.beat || a.teil - b.teil);
+const storyTexte = (inh, story) => Object.values(inh.texte).filter(t => t.story === story && !t.anders).sort((a, b) => a.beat - b.beat || a.teil - b.teil);
 // Eine zurückgelegte Karte (Leiter oder Auflösung) bleibt offen, kommt aber erst nach WIEDER_NACH anderen Karten wieder.
 export const WIEDER_NACH = 3;
 const wartet = (fs, q) => !!(fs.zurueck[q.id] && fs.karte - fs.zurueck[q.id].karte < WIEDER_NACH);
@@ -72,7 +74,7 @@ const spielbar = (fs, q) => !fs.erledigt[q.id] && (!wartet(fs, q) || fs.frei ===
 // wartende Karte ist die gerade gespielte (dann bietet der Start „Noch einmal versuchen“ an).
 export function engpassPruefen(inh, fs, letzteKarte = null) {
   fs.frei = null;
-  const offen = Object.values(inh.fragen).filter(q => !fs.erledigt[q.id]);
+  const offen = Object.values(inh.fragen).filter(q => !fs.erledigt[q.id] && !q.anders);
   if (!offen.length || offen.some(q => !wartet(fs, q))) return { frei: null, gesperrt: null };
   const warte = offen.filter(q => fs.zurueck[q.id]).sort((a, b) => fs.zurueck[a.id].karte - fs.zurueck[b.id].karte);
   const ok = warte.find(q => fs.zurueck[q.id].karte !== letzteKarte);
@@ -217,7 +219,7 @@ export function abschlussFrage(inh, fs, t) {
 }
 // Folgen dieser Storyline mit mindestens einer fertigen Karte
 export function folgenGelesen(inh, fs, story) {
-  return new Set(Object.values(inh.texte).filter(t => t.story === story && fs.gelesen[t.id]).map(t => t.beat)).size;
+  return new Set(Object.values(inh.texte).filter(t => t.story === story && !t.anders && fs.gelesen[t.id]).map(t => t.beat)).size;
 }
 
 // ---------- Eine neue Geschichte pro Tag (Auftrag 67) ----------
@@ -299,7 +301,9 @@ export function staffelStand(inhAlle, inhFrei, fs, story, tag) {
   const fo = folgenStand(inhFrei, fs, story);
   const gelesen = fo.filter(x => x.gelesen).length;
   const offen = fo.some(x => x.offen);
-  if (fs.fertig[story] || (!offen && gelesen)) return { art: 'fertig', gelesen, folgen: y, offen };
+  // Auftrag 77: wartet die Staffel auf eine Entscheidung, ist sie nicht fertig
+  const wartet = Object.values(inhFrei.offen || {}).some(o => o.story === story);
+  if (!wartet && (fs.fertig[story] || (!offen && gelesen))) return { art: 'fertig', gelesen, folgen: y, offen };
   return { art: gelesen ? 'laeuft' : 'neu', gelesen, folgen: y, offen };
 }
 // Wunsch Eltern 21.11.: erste ungelesene Folge der ganzen Serie (Staffeln der Reihe nach, nur freie Staffeln, nur mit spielbarer Frage)

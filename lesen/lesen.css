@@ -284,3 +284,24 @@ body.archiv[data-style="tv"] .modal-box .btn:not(.btn-haupt) { color: #1E2A2B; }
 .archiv .les .ant.gesperrt { opacity: .55; }
 @media (prefers-reduced-motion: no-preference) { .archiv .les .zu-schnell.sperre { animation: zs-ein .25s ease-out; } }
 @keyframes zs-ein { from { transform: translateY(-4px); opacity: 0; } to { transform: none; opacity: 1; } }
+
+/* Auftrag 77: Geschichten mit Entscheidung */
+.archiv .les .e-kopf { font-weight: 700; font-size: 13px; letter-spacing: .08em; text-transform: uppercase; color: var(--s-ak-t); margin: 18px 0 4px; }
+.archiv .les .e-klein { font-size: 15px; color: var(--s-muted); margin: 4px 0 12px; }
+.archiv .les .e-opt { font-weight: 700; }
+.archiv .les .e-gewaehlt { font-size: 15.5px; margin: 14px 0 6px; padding: 8px 12px; border-left: 4px solid var(--s-ak); background: rgba(0,0,0,.04); border-radius: 0 8px 8px 0; }
+.archiv .les .e-satz { font-size: 19px; font-weight: 700; margin: 6px 0 8px; }
+.archiv .les .e-bestaetigen .naechste-folge { margin-top: 12px; }
+.archiv .les .anders-kopf { margin: 6px 0 2px; padding: 8px 12px; border: 2px dashed var(--s-ak); border-radius: 10px; font-size: 15px; }
+.archiv .les .anders-kopf b { display: block; font-size: 13px; letter-spacing: .08em; text-transform: uppercase; color: var(--s-ak-t); }
+.archiv .les .vorlage { font-size: 13.5px; color: var(--s-muted); margin: 0 0 4px; }
+.archiv .les .wahl.fertig { opacity: .7; }
+.archiv .les .pl-folge .nr.zu, .archiv .tv-folge .nr.zu { color: var(--tv-mu, #888); display: flex; justify-content: center; align-items: center; }
+.archiv .tv-folge.wartet { border-top: 1px dashed rgba(255,255,255,.25); }
+.archiv .tv-folge.wartet b { color: var(--tv-ak); }
+.archiv .tv-anders { display: block; width: 100%; text-align: left; background: rgba(255,255,255,.06); color: var(--tv-fg); border: 1.5px dashed rgba(255,255,255,.3); border-radius: 10px; padding: 10px 12px; margin: 0 0 8px; font: inherit; font-size: 14px; }
+.archiv .tv-anders b { display: block; font-size: 16px; }
+.archiv .tv-anders.fertig { opacity: .7; }
+.archiv .tv-wartet { border: 1.5px solid var(--tv-ak); }
+.archiv .tv-premiere.tv-wartet .tv-pr-ic { filter: none; }
+.archiv .tv-premiere.tv-wartet small:last-child { color: var(--tv-ak); font-weight: 700; }

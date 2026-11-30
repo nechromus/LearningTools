@@ -13,9 +13,10 @@ import { einrichtungLesen, kameraScan, imHandyBrowser, ERST_HOME } from '../js/e
 import { esc, sechseck } from '../js/render.js';
 import * as LL from './lesen-logik.js';
 import * as KL from './karte-logik.js';
+import * as EN from './entscheidung.js';
 import { allesNeuLaden } from '../js/neuladen.js';
 
-export const LESE_VERSION = '0.15.0';
+export const LESE_VERSION = '0.16.0';
 // Messpunkte Ladezeit (21.11.): Start, Hochladen, Inhalt, Abschicken. Testgeräte laden keine Messung hoch.
 M.init({ app: 'lesen', version: LESE_VERSION });
 const KEY = 'archiv-v1', LOG_KEY = 'archiv-v1-log';
@@ -32,7 +33,7 @@ function laden() {
   try { log = JSON.parse(localStorage.getItem(LOG_KEY) || '[]'); } catch (e) { log = []; }
   return {
     name: s.name || '', geraetId: s.geraetId || neueId(), upload: { tage: {}, ...(s.upload || {}) },
-    einst: s.einst || null, kasse: s.kasse || null, tag: s.tag || null, pin: s.pin || null, lese: s.lese || null, laufend: s.laufend || null, inhaltGemeldet: s.inhaltGemeldet || null, log: Array.isArray(log) ? log : []
+    einst: s.einst || null, kasse: s.kasse || null, tag: s.tag || null, pin: s.pin || null, lese: s.lese || null, entscheid: s.entscheid || {}, entscheidTest: s.entscheidTest || {}, laufend: s.laufend || null, inhaltGemeldet: s.inhaltGemeldet || null, log: Array.isArray(log) ? log : []
   };
 }
 const S = laden();
@@ -102,6 +103,7 @@ async function syncenInnen(erzwingen) {
   try {
     const neu = await einstellungenHolen();
     if (offen()) await inhaltLaden();
+    if (offen()) await entscheidungenSync(erzwingen || neu).catch(() => {});
     if (test()) return; // Testgerät: nur die Einstellungen lesen (das Test-Konto bleibt getrennt vom echten)
     if (kasse()) await ablauf.sync(erzwingen || neu);
     // Protokoll je Tag, beim Hochladen mit dem Server zusammenführen (nie mit weniger überschreiben). Einträge aus Testphasen nie.
@@ -159,6 +161,11 @@ function premiereKarte(x) {
   return `<section class="tv-premiere"><span class="tv-pr-bild">${bildImg(x.story.icon, 'tv-pr-ic')}<span class="tv-tag blau">${esc(amText(x.am))}</span></span>
     <div><small>${esc(sr ? sr.titel : '')}${stt ? ' · ' + stt : ''}</small><b>${esc(x.story.titel)}</b><small>${esc(x.story.kurz || '')}</small></div></section>`;
 }
+function wartetKarte(w) {
+  const t = eText(w), sr = serieZu(w.story), st = storyVon(w.story) || {}, stt = staffelText(sr, st);
+  return `<button class="tv-premiere tv-wartet" data-act="entscheidung" data-s="${esc(w.serie)}"><span class="tv-pr-bild">${bildImg(st.icon, 'tv-pr-ic')}<span class="tv-tag blau">Entscheidung</span></span>
+    <div><small>${esc(sr ? sr.titel : st.titel || '')}${stt ? ' · ' + stt : ''} · nach Folge ${t ? t.beat : ''}</small><b>${esc(EN.wartetText(t && t.entscheidung))}</b><small>${w.art === 'nachfrage' ? 'Kurz nachholen ›' : 'Jetzt entscheiden ›'}</small></div></button>`;
+}
 function neuKarte(st) {
   const sr = serieZu(st.id), stt = staffelText(sr, st);
   return `<button class="tv-premiere tv-neu" data-act="storyWahl" data-s="${esc(st.id)}"><span class="tv-pr-bild">${bildImg(st.icon, 'tv-pr-ic')}<span class="tv-tag blau">Neu</span></span>
@@ -168,6 +175,14 @@ function startKnoepfe() {
   if (!INH || !INH.stories.length) return `<button class="btn btn-haupt btn-gross lese-knopf" disabled>Weiterlesen<span class="unter">${inhaltLaedt ? 'Die Geschichten werden geladen …' : inhaltFehler === 'offline' ? 'Zum ersten Laden braucht die App Internet.' : 'Die ersten Geschichten kommen bald.'}</span></button>`;
   const f = fs();
   const story = standardStory(f);
+  // Auftrag 77: wartende Entscheidungen zuerst („… wartet auf deine Entscheidung“)
+  const wt = wartend();
+  const wtHtml = wt.slice(0, 2).map(wartetKarte).join('');
+  const serieId = (story) => (serieZu(story) || { id: story }).id;
+  if (wt.length && (!story || wt.some(w => w.serie === serieId(story)))) {
+    const neue = INH.stories.filter(x => x.id !== story && istNeu(x.id) && KL.naechsterText(INH, f, x.id)).slice(0, 1);
+    return `<p class="tv-ueber">Als Nächstes</p>${wtHtml}${neue.length ? `<p class="tv-ueber">Neu im Archiv</p>${neue.map(neuKarte).join('')}` : ''}`;
+  }
   if (!story && engpass.gesperrt) return `<button class="btn btn-haupt btn-gross lese-knopf" data-act="nochmalVersuchen">Noch einmal versuchen<span class="unter">Die Karte von eben kommt noch einmal.</span></button>`;
   if (!story) {
     const bald = KL.demnaechst(INH_ALLE, f, heute().tag);
@@ -180,7 +195,7 @@ function startKnoepfe() {
   const bald = KL.demnaechst(INH_ALLE, f, heute().tag);
   bald.forEach(x => morgenMelden(x.story.id, 'start'));
   const rest = [...neue.map(neuKarte), ...bald.map(premiereKarte)].slice(0, 2);
-  return `<p class="tv-ueber">Als Nächstes</p>${weiterKarte(story, f)}${rest.length ? `<p class="tv-ueber">Neu im Archiv</p>${rest.join('')}` : ''}`;
+  return `<p class="tv-ueber">Als Nächstes</p>${wtHtml}${weiterKarte(story, f)}${rest.length ? `<p class="tv-ueber">Neu im Archiv</p>${rest.join('')}` : ''}`;
 }
 function zeigeStart(syncJetzt = true) {
   bodyStyle(null);
@@ -234,10 +249,65 @@ let INH = null, INH_ALLE = null, inhaltFehler = null, inhaltLaedt = null;
 const inhaltPfad = (p) => `daten/${ordner()}/lesen/inhalt/${p}`;
 function inhaltCache() { try { return JSON.parse(localStorage.getItem(INHALT_KEY) || 'null'); } catch (e) { return null; } }
 function inhaltAnwenden(roh) {
-  INH_ALLE = KL.inhaltPruefen(roh);
+  BASIS = KL.inhaltPruefen(roh);
+  inhaltNeuRechnen();
+  const fehler = [...BASIS.fehler, ...(INH_ALLE.wahlFehler || [])];
+  if (fehler.length && roh.index && S.inhaltGemeldet !== roh.index.stand) { protokoll('lese_karte_fehler', { fehler: fehler.slice(0, 30), stand: roh.index.stand }); S.inhaltGemeldet = roh.index.stand; }
+}
+// ---------- Entscheidungen (Auftrag 77) ----------
+// BASIS: alle geprüften Inhalte mit allen Wegen. INH_ALLE: mit den Wahlen gefiltert (vor allem anderen), dazu die anderen
+// Wege (anders, ohne Kette). Je Serie eine Datei daten/<name>/lesen/entscheidungen/<serie>.json; auf dem Gerät je Kind-Ordner
+// und Serie { datei, sha, offen } (offen = noch nicht hochgeladen). Testgerät: eigener Speicher, schreibt nie.
+let BASIS = null;
+const entGeladen = {};
+const entAlle = () => { const k = test() ? 'entscheidTest' : 'entscheid'; S[k] = S[k] || {}; return (S[k][ordner()] = S[k][ordner()] || {}); };
+const entSerie = (sid) => { const a = entAlle(); return (a[sid] = a[sid] || { datei: null, sha: null, offen: {} }); };
+function wahlen() { const out = {}; for (const [sid, x] of Object.entries(entAlle())) out[sid] = EN.wahlenVon(x.datei, x.offen); return out; }
+function inhaltNeuRechnen() {
+  if (!BASIS) return;
+  const w = wahlen(), iw = EN.mitWahlen(BASIS, w), aw = EN.andereWegeInhalt(BASIS, w);
+  INH_ALLE = Object.keys(aw.texte).length ? { ...iw, texte: { ...iw.texte, ...aw.texte }, fragen: { ...iw.fragen, ...aw.fragen } } : iw;
   INH = INH_ALLE;
   freiAktualisieren();
-  if (INH_ALLE.fehler.length && roh.index && S.inhaltGemeldet !== roh.index.stand) { protokoll('lese_karte_fehler', { fehler: INH_ALLE.fehler.slice(0, 30), stand: roh.index.stand }); S.inhaltGemeldet = roh.index.stand; }
+}
+// Dateien der Serien mit Entscheidungen lesen (beim Start immer, sonst nach 5 Min.) und eigene Wahlen hochladen.
+// Nur schreiben, wenn die Datei seit dem Lesen unverändert ist; eine gespeicherte Wahl wird nie überschrieben (der Server gilt).
+async function entscheidungenSync(erzwingen) {
+  if (!BASIS) return;
+  let neu = false;
+  for (const sid of EN.serienMitEntscheidung(BASIS)) {
+    const x = entSerie(sid);
+    const hoch = !test() && Object.keys(x.offen || {}).length > 0;
+    if (!erzwingen && !hoch && entGeladen[sid] && Date.now() - entGeladen[sid] < 5 * 60000) continue;
+    const pf = EN.pfad(ordner(), sid);
+    for (let n = 0; n < 4; n++) {
+      const r = await U.dateiMitSha(S.upload, pf);
+      const alt = JSON.stringify(x.datei);
+      x.datei = r.inhalt ? EN.dateiVon(r.inhalt, sid) : null; x.sha = r.sha; entGeladen[sid] = Date.now();
+      if (JSON.stringify(x.datei) !== alt) neu = true;
+      if (test() || !Object.keys(x.offen || {}).length) break;
+      let d = x.datei || EN.dateiVon(null, sid), geaendert = false;
+      for (const [k, e] of Object.entries(x.offen)) {
+        const r2 = EN.eintragen(d, k, e, `lesen-${S.geraetId}`);
+        if (r2.konflikt) { protokoll('lese_entscheidung_konflikt', { serie: sid, schluessel: k, lokal: e.wahl, server: r2.konflikt.wahl }); delete x.offen[k]; neu = true; continue; }
+        if (r2.unveraendert) { delete x.offen[k]; continue; }
+        d = r2.datei; geaendert = true;
+      }
+      if (!geaendert) break;
+      if (await U.dateiSchreibenWenn(S.upload, pf, JSON.stringify(d, null, 1), x.sha, `Lese-Entscheidung ${sid}`)) { x.datei = d; x.offen = {}; entGeladen[sid] = 0; neu = true; break; }
+    }
+  }
+  sichern();
+  if (neu) { inhaltNeuRechnen(); if (ansicht === 'kanal' && ansichtKanal) zeigeKanal(ansichtKanal); }
+}
+// Entscheidungen, die jetzt dran sind (Entscheidungs-Folge gelesen): voll | nachfrage
+const wartend = () => (BASIS && INH_ALLE ? EN.wartende(BASIS, INH_ALLE, fs()) : []);
+const eText = (w) => (INH_ALLE && INH_ALLE.texte[w.text]) || null;
+// Satz einer Möglichkeit (für den anderen Weg)
+function wahlSatz(schluessel, wahl) {
+  const t = BASIS && Object.values(BASIS.texte).find(x => x.entscheidung && x.entscheidung.schluessel === schluessel);
+  const o = t && t.entscheidung.optionen.find(x => x.wahl === wahl);
+  return o ? o.satz || o.text : '';
 }
 async function inhaltLaden() {
   if (!bereit()) return;
@@ -346,10 +416,10 @@ function karteStarten(story, wahl, textId = null) {
   f.heute.texte[t.id] = true;
   const wieder = f.zurueck[q.id] || null;
   A = { nr: f.karte, platz: f.runde.karten, story, text: t.id, frage: q.id, typ: q.typ, stufe: pl.stufe, geruest: pl.geruest, sicher: pl.sicher, eingewoehnung: pl.eingewoehnung,
-    imText, phase: 'frage', versuch: 1, schonR: [], schonF: [], start: Date.now(), belegHinweis: false, leiter: false, nachgeschlagen: [], antwortGegeben: false, zfNr: 0 };
+    imText, anders: t.anders || null, phase: 'frage', versuch: 1, schonR: [], schonF: [], start: Date.now(), belegHinweis: false, leiter: false, nachgeschlagen: [], antwortGegeben: false, zfNr: 0 };
   neuZiehen(pl.stufe);
   protokoll('lese_karte_start', { karte: A.nr, text: t.id, frage: q.id, v: q.v ?? null, tv: t.v ?? null, kv: q.kv, fragetyp: q.typ, stufe: pl.stufe, ...(pl.ersatz ? { stufe_ersatz: pl.gewuenscht } : {}), textstufe: t.textstufe, geruest: pl.geruest, typ_schritt: pl.schritt, story, beat: t.beat, platz: A.platz, neu_typ: pl.neu,
-    ...(pl.sicher ? { sicher: true } : {}), ...(pl.eingewoehnung ? { eingewoehnung: true } : {}), ...(pl.neuZweiter ? { neu_typ_zweiter: true } : {}), frage_im_text: imText, ...(vorher ? { text_gelesen_vorher: true } : {}), wieder: !!wieder, ...(wieder ? { nach_karten: f.karte - wieder.karte } : {}), wahl });
+    ...(pl.sicher ? { sicher: true } : {}), ...(pl.eingewoehnung ? { eingewoehnung: true } : {}), ...(pl.neuZweiter ? { neu_typ_zweiter: true } : {}), frage_im_text: imText, ...(vorher ? { text_gelesen_vorher: true } : {}), ...(t.anders ? { anderer_weg: { schluessel: t.anders.schluessel, wahl: t.anders.wahl } } : {}), wieder: !!wieder, ...(wieder ? { nach_karten: f.karte - wieder.karte } : {}), wahl });
   if (wieder) protokoll('lese_wiederkehr', { frage: q.id, nach_karten: f.karte - wieder.karte, nach_min: Math.round((Date.now() - new Date(wieder.t)) / 60000), ...(f.frei === q.id ? { engpass: true } : {}) });
   sichern();
   zeigeKarte(true);
@@ -362,6 +432,144 @@ function neuZiehen(abstand) {
   A.zugAbstand = (q.richtigAbstand || [])[z.r] ?? null;
   A.zugWortfallen = z.f.filter(i => q.falsch[i].fehlertyp === 'Wortfalle').length;
 }
+// ---------- Entscheidungskarte (Auftrag 77, Fragetyp E1) ----------
+// Schritte: wählen (keine Wahl ist falsch) → „Warum?“ (3 Gründe, 2 Versuche, Lesestopp und Lesezeit wie bei den Fragen;
+// danach zeigt die App den Grund) → „Wo steht das?“ (Absatz, Gerüst nach Treppenschritt) → bestätigen.
+// „Noch einmal überlegen“ führt zurück zum Wählen; Lohn und Treppe zählen nur den ersten Durchgang. Gespeichert wird erst beim Bestätigen.
+const qAkt = () => (A && A.e ? A.e.q : INH.fragen[A.frage]);
+function entscheidungStarten(w, wahl) {
+  const f = fs(), t = eText(w);
+  if (!t || !t.entscheidung) return zeigeStart(false);
+  if (!f.runde || f.runde.karten >= KL.RUNDE) { f.runde = { nr: ((f.runde && f.runde.nr) || 0) + 1, karten: 0 }; protokoll('lese_runde', { aktion: 'start', nr: f.runde.nr }); }
+  const ts = KL.typStand(f, EN.TYP);
+  f.karte += 1; f.letzteStory = t.story; f.runde.karten += 1;
+  A = { nr: f.karte, platz: f.runde.karten, story: t.story, text: t.id, frage: `entscheidung:${w.schluessel}`, typ: EN.TYP, stufe: 1, geruest: ts.geruest, sicher: false, eingewoehnung: false,
+    imText: 1, phase: 'e_wahl', versuch: 1, schonR: [], schonF: [], start: Date.now(), belegHinweis: false, leiter: false, nachgeschlagen: [], antwortGegeben: false, zfNr: 0, gezeigt: Date.now(),
+    e: { serie: w.serie, schluessel: w.schluessel, wahl: null, q: null, lauf: null, erst: null, umentschieden: 0 } };
+  protokoll('lese_karte_start', { karte: A.nr, text: t.id, frage: A.frage, v: null, tv: t.v ?? null, fragetyp: EN.TYP, entscheidung: w.schluessel, serie: w.serie, geruest: ts.geruest, typ_schritt: ts.schritt, story: t.story, beat: t.beat, platz: A.platz, neu_typ: ts.neu, frage_im_text: 1, wieder: false, wahl });
+  sichern();
+  zeigeKarte(true);
+}
+const eOption = () => { const t = INH.texte[A.text]; return t.entscheidung.optionen.find(o => o.wahl === A.e.wahl); };
+function eZug() {
+  const g = eOption().gruende;
+  A.zug = KL.mischen([{ id: 'r0', t: g.richtig, richtig: true }, ...g.falsch.map((x, i) => ({ id: `f${i}`, t: x.t, richtig: false, f: i, hinweis: x.hinweis }))]);
+  A.gezeigt = Date.now();
+}
+function eWahl(wahl) {
+  const t = INH.texte[A.text], o = t.entscheidung.optionen.find(x => x.wahl === wahl);
+  if (!o) return;
+  A.e.wahl = wahl;
+  A.e.q = { id: A.frage, typ: EN.TYP, frage: 'Warum? Welcher Grund steht im Text?', beleg: [o.beleg], belegSatz: o.belegSatz || [], belegHinweis: o.belegHinweis || '', merksatz: '' };
+  A.e.lauf = { grundVersuche: 0, grundRichtig: false };
+  A.versuch = 1; A.phase = 'frage'; A.belegHinweis = false; A.sperreBis = null; A.sperreWo = null; A.hinweis = null;
+  eZug();
+  zeigeKarte();
+}
+function eGrundAntwort(id) {
+  const a = A.zug.find(x => x.id === id);
+  if (!a) return;
+  if (zuSchnellPruefen(a.richtig, id)) return;
+  const ms = Date.now() - A.gezeigt;
+  A.antwortGegeben = true;
+  protokoll('lese_versuch', { karte: A.nr, versuch: A.versuch, gezeigt: A.zug.map(x => x.id), gewaehlt: id, richtig: a.richtig, ms, entscheidung: A.e.schluessel, wahl_e: A.e.wahl });
+  if (a.richtig) { A.e.lauf = { grundVersuche: A.versuch, grundRichtig: true }; return eNachGrund(); }
+  if (A.versuch >= 2) { A.e.lauf = { grundVersuche: 2, grundRichtig: false }; A.phase = 'e_grundZeigen'; protokoll('lese_aufloesung', { karte: A.nr }); return zeigeKarte(); }
+  A.hinweis = a.hinweis;
+  if (ms < KL.SCHNELL_MS) { A.phase = 'stopp'; A.stoppBis = Date.now() + KL.STOPP_MS; protokoll('lese_lesestopp', { karte: A.nr, absatz: A.e.q.beleg[0] }); }
+  else A.phase = 'hinweis';
+  zeigeKarte();
+}
+// Nach dem Grund: „Wo steht das?“ (nicht bei Gerüst 1: dort ist der Absatz schon markiert)
+function eNachGrund() {
+  if (A.geruest === 1) return eNachBeleg();
+  A.phase = 'beleg'; A.belegVersuch = 1; zeigeKarte();
+}
+function eNachBeleg() {
+  A.e.lauf.belegHinweis = !!A.belegHinweis;
+  if (!A.e.erst) A.e.erst = { ...A.e.lauf };
+  A.phase = 'e_bestaetigen'; zeigeKarte();
+}
+function eBestaetigt() {
+  letzteKarte = A.nr;
+  const f = fs(), t = INH.texte[A.text], o = eOption(), erst = A.e.erst, lauf = A.e.lauf;
+  const ms = Math.min(Date.now() - A.start, KL.KARTE_MAX_MS);
+  A.ergebnis = EN.e1Ergebnis(erst);
+  const roh = KL.lohnSek(A.ergebnis, false);
+  const k = kasse(), vorher = heute().sek;
+  const g = k ? LL.verdienen(k, heute(), roh, R(), { ms, neueFolge: false }) : { plus: 0, voll: false };
+  A.lohnPlus = g.plus; A.vollJetzt = g.voll && vorher < LL.grenzeSek(R(), heute().tag);
+  const jetzt = new Date().toISOString();
+  entSerie(A.e.serie).offen[A.e.schluessel] = { wahl: o.wahl, t: jetzt, story: t.story, text: t.id, grund: o.gruende.richtig, grund_versuche: lauf.grundVersuche, grund_richtig: lauf.grundRichtig,
+    beleg_richtig: A.geruest === 1 ? null : !lauf.belegHinweis, quelle: 'karte', geraet: S.geraetId };
+  protokoll('lese_entscheidung', { serie: A.e.serie, schluessel: A.e.schluessel, story: t.story, text: t.id, wahl: o.wahl, grund_versuche: lauf.grundVersuche, grund_richtig: lauf.grundRichtig,
+    beleg_richtig: A.geruest === 1 ? null : !lauf.belegHinweis, umentschieden: A.e.umentschieden, ms: Date.now() - A.start });
+  const wechsel = KL.typNachKarte(f, EN.TYP, { erstUndBeleg: A.ergebnis === 'voll', leiter: A.ergebnis === 'aufloesung' });
+  protokoll('lese_karte_ende', { karte: A.nr, frage: A.frage, entscheidung: A.e.schluessel, ergebnis: A.ergebnis, beleg_erst: A.geruest === 1 ? null : !erst.belegHinweis, lohn: g.plus, lohn_roh: roh,
+    sekunden: Math.round(ms / 1000), nachgeschlagen: A.nachgeschlagen.length, ...(wechsel ? { typ_stufe: wechsel } : {}), typ_schritt: KL.typStand(f, EN.TYP).schritt });
+  if (f.runde && f.runde.karten >= KL.RUNDE) protokoll('lese_runde', { aktion: 'ende', nr: f.runde.nr, karten: f.runde.karten });
+  A.phase = 'fertig'; S.laufend = null;
+  sichern();
+  inhaltNeuRechnen();
+  if (!test()) syncen();
+  zeigeKarte();
+}
+function eTeil(q, t) {
+  const e = t.entscheidung, o = A.e.wahl ? eOption() : null;
+  switch (A.phase) {
+    case 'e_wahl':
+      return `<div class="e-kopf" data-ziel>Du entscheidest</div><div class="fr">${esc(e.frage)}</div><p class="e-klein">Keine Wahl ist falsch. Danach suchst du den Grund im Text.</p>
+        ${e.optionen.map(x => `<button class="ant e-opt" data-act="eWahl" data-w="${esc(x.wahl)}">${esc(x.text)}</button>`).join('')}`;
+    case 'e_grundZeigen':
+      return `${eGewaehlt(o)}<div class="blatt" data-ziel><div class="t">Der Grund im Text:</div><p>${esc(o.gruende.richtig)}</p><button class="weiter" data-act="eGrundWeiter">Weiter</button></div>`;
+    case 'e_bestaetigen':
+      return `<div class="blatt ja e-bestaetigen" data-ziel><div class="t ja">Deine Entscheidung</div><p class="e-satz">${esc(o.satz || o.text)}</p><p>Weil: ${esc(o.gruende.richtig)}</p>
+        <p class="e-klein">Danach gilt sie für die ganze Serie.</p>
+        <button class="naechste-folge" data-act="eJa"><b>So machen wir es</b></button>
+        <button class="wahl" data-act="eNein"><b>Noch einmal überlegen</b></button></div>`;
+  }
+  return null;
+}
+const eGewaehlt = (o) => o ? `<div class="e-gewaehlt">Du wählst: <b>${esc(o.satz || o.text)}</b></div>` : '';
+
+// ---------- Nachfrage (Auftrag 77, C): fehlt eine Wahl, die schon einmal da war, nur kurz wählen und bestätigen ----------
+let NF = null;
+function zeigeNachfrage(w) {
+  if (w) NF = { ...w, wahl: null, start: Date.now() };
+  const t = NF && eText(NF);
+  if (!t) return zeigeStart(false);
+  const e = t.entscheidung, sk = styleVon(t.story), s = storyVon(t.story) || {};
+  ansicht = 'nachfrage';
+  bodyStyle(sk);
+  const o = NF.wahl ? e.optionen.find(x => x.wahl === NF.wahl) : null;
+  $app.innerHTML = `<div class="screen les st-${sk}">
+    <div class="top"><button class="ctl-t" data-act="start">‹ Start</button></div>
+    <div class="meta">${esc(s.titel || '')} · Folge ${t.beat}</div>
+    <h2 class="les-titel">${esc(EN.wartetText(e))}</h2>
+    ${o ? `<div class="blatt ja" data-ziel><div class="t ja">So geht die Geschichte weiter</div><p class="e-satz">${esc(o.satz || o.text)}</p>
+        <button class="naechste-folge" data-act="nfJa"><b>Ja, genau so</b></button><button class="wahl" data-act="nfNein"><b>Nein, anders</b></button></div>`
+      : `<p>Deine Wahl ist nicht mehr gespeichert. Weißt du noch, wie es war?</p><div class="fr">${esc(e.nachfrage || e.frage)}</div>
+        ${e.optionen.map(x => `<button class="ant e-opt" data-act="nfWahl" data-w="${esc(x.wahl)}">${esc(x.satz || x.text)}</button>`).join('')}`}
+  </div>`;
+  window.scrollTo(0, 0);
+}
+function nachfrageFertig() {
+  const t = eText(NF), jetzt = new Date().toISOString();
+  entSerie(NF.serie).offen[NF.schluessel] = { wahl: NF.wahl, t: jetzt, story: t.story, text: t.id, grund: null, grund_versuche: 0, grund_richtig: null, beleg_richtig: null, quelle: 'nachfrage', geraet: S.geraetId };
+  protokoll('lese_entscheidung_nachgefragt', { serie: NF.serie, schluessel: NF.schluessel, story: t.story, text: t.id, wahl: NF.wahl, ms: Date.now() - NF.start });
+  const serie = NF.serie; NF = null;
+  sichern(); inhaltNeuRechnen();
+  if (!test()) syncen();
+  zeigeKanal(serie);
+}
+// Einstieg „… wartet auf deine Entscheidung“ (Start, Kanalseite, „Nächste Folge“ nach der Entscheidungs-Folge)
+function entscheidungOeffnen(serie, wahl) {
+  const w = wartend().find(x => x.serie === serie);
+  if (!w) return zeigeStart(false);
+  if (w.art === 'nachfrage') return zeigeNachfrage(w);
+  entscheidungStarten(w, wahl);
+}
+
 // Auftrag 66: laufende Karte merken, damit ein Abbruch (Start, App neu, im Hintergrund beendet) im Protokoll steht
 function laufendMerken() {
   if (!A || A.phase === 'fertig') { if (S.laufend) { S.laufend = null; sichern(); } return; }
@@ -388,11 +596,11 @@ function glossiert(html, glossar, tippbar = true) {
 function zeigeKarte(nachOben = false) {
   ansicht = 'karte';
   laufendMerken();
-  const q = INH.fragen[A.frage], t = INH.texte[A.text], f = fs();
+  const q = qAkt(), t = INH.texte[A.text], f = fs();
   const fo = KL.folgeVon(INH, t), s = storyVon(t.story) || {};
-  const b = q.beleg[0];
-  const um = ['leiter1', 'leiter2', 'leiterHinweis', 'merksatz', 'stopp', 'aufloesung', 'belegMarkiert'].includes(A.phase) || (A.geruest === 1 && A.phase !== 'fertig');
-  const satzMark = ['leiter2', 'leiterHinweis', 'merksatz', 'aufloesung'].includes(A.phase) ? q.belegSatz : null;
+  const b = q ? q.beleg[0] : -1;
+  const um = ['leiter1', 'leiter2', 'leiterHinweis', 'merksatz', 'stopp', 'aufloesung', 'belegMarkiert', 'e_grundZeigen'].includes(A.phase) || (A.geruest === 1 && A.phase !== 'fertig');
+  const satzMark = ['leiter2', 'leiterHinweis', 'merksatz', 'aufloesung', 'e_grundZeigen'].includes(A.phase) ? q.belegSatz : null;
   const tippbar = A.phase === 'beleg' || A.phase === 'belegHinweis' || A.phase === 'belegMarkiert';
   const absaetze = t.absaetze.map((_, i) => {
     const cls = ['abs', i === b && um ? 'um' : '', i === b && (A.phase === 'stopp' || A.geruest === 1) ? 'mark' : '', tippbar ? 'tippbar' : '', A.phase === 'belegMarkiert' && i !== b ? 'aus' : ''].filter(Boolean).join(' ');
@@ -412,7 +620,9 @@ function zeigeKarte(nachOben = false) {
     <div class="top"><button class="ctl-t" data-act="start">‹ Start</button>${ohneZeit ? '<span class="ohnezeit">ohne Zeit</span>' : ''}<span class="dots">${dots}<span>Karte ${A.platz} von ${KL.RUNDE}</span></span></div>
     ${tipp}
     ${ersterText ? `<div class="shead">${iconHtml(t.story, true)}<span class="st">${esc(s.titel || '')}</span></div>` : ''}
+    ${A.anders ? `<div class="anders-kopf"><b>Der andere Weg</b>${esc(wahlSatz(A.anders.schluessel, A.anders.wahl))}</div>` : ''}
     <div class="meta">Folge ${fo.x} von ${fo.y}<span class="badge">${s.art === 'wahr' ? 'Wahr' : 'Erfunden'}</span></div>
+    ${s.vorlage && s.art !== 'wahr' ? `<div class="vorlage">${esc(s.vorlage)}</div>` : ''}
     ${t.bisher ? `<div class="bis b-${sk}">${iconHtml(t.story, false)}<div><b>Bisher:</b> ${esc(t.bisher)}</div></div>` : ''}
     <h2 class="les-titel">${esc(t.titel)}</h2>
     ${st.orn ? `<div class="trenner" aria-hidden="true">${st.orn}</div>` : ''}
@@ -466,13 +676,14 @@ function zuSchnellHtml(wo, q) {
   return `<div class="zu-schnell${zu ? ' sperre' : ''}" role="status">${text}</div>`;
 }
 function frageTeil(q, t) {
+  if (A.e) { const h = eTeil(q, t); if (h != null) return h; }
   const b = q.beleg[0] + 1;
   const wo = zuSchnellWo(), gesperrt = !!(wo && A.sperreWo === wo && A.sperreBis && Date.now() < A.sperreBis);
   const ant = (liste, act) => `${zuSchnellHtml(wo, q)}${liste.map(a => `<button class="ant${gesperrt ? ' gesperrt' : ''}" data-act="${act}" data-id="${a.id}">${esc(a.t)}</button>`).join('')}`;
-  const frage = `${A.imText > 1 ? `<div class="frage-nr" data-ziel>Frage ${A.imText} zum Text</div>` : ''}<div class="fr"${A.imText > 1 ? '' : ' data-ziel'}>${esc(q.frage)}</div>`;
+  const frage = `${A.e ? eGewaehlt(eOption()) : ''}${A.imText > 1 ? `<div class="frage-nr" data-ziel>Frage ${A.imText} zum Text</div>` : ''}<div class="fr"${A.imText > 1 ? '' : ' data-ziel'}>${esc(q.frage)}</div>`;
   switch (A.phase) {
     case 'frage':
-      return `${A.geruest === 2 && A.versuch === 1 ? `<p class="gerust">Die Antwort steckt in Absatz ${b}.</p>` : ''}${frage}${ant(A.zug, 'antwort')}`;
+      return `${A.geruest === 2 && A.versuch === 1 ? `<p class="gerust">${A.e ? 'Der Grund steht' : 'Die Antwort steckt'} in Absatz ${b}.</p>` : ''}${frage}${ant(A.zug, 'antwort')}`;
     case 'hinweis':
       return `${frage}<div class="blatt nn" data-ziel><div class="t nn">Noch nicht.</div><p>${esc(A.hinweis)}</p><button class="weiter" data-act="verstanden">Verstanden</button></div>`;
     case 'stopp':
@@ -502,7 +713,9 @@ function frageTeil(q, t) {
 function endeTeil(q, t) {
   const f = fs();
   const lohn = A.lohnPlus > 0 ? `<span class="lohn">+${minTxt(A.lohnPlus)}</span>` : (A.ergebnis === 'voll' || A.ergebnis === 'hinweis') ? '<span class="lohn aus">ohne Zeit</span>' : '';
-  const kopf = A.ergebnis === 'aufloesung' ? `<div class="blatt" data-ziel style="position:static"><div class="t">Diese Karte kommt später noch einmal.</div><p>Lies jetzt etwas anderes.</p></div>`
+  const eo = A.e ? eOption() : null;
+  const kopf = eo ? `<div class="blatt ja" data-ziel style="position:static"><div class="t ja">Entschieden!</div><p class="e-satz">${esc(eo.satz || eo.text)}</p>${lohn}</div>`
+    : A.ergebnis === 'aufloesung' ? `<div class="blatt" data-ziel style="position:static"><div class="t">Diese Karte kommt später noch einmal.</div><p>Lies jetzt etwas anderes.</p></div>`
     : A.ergebnis === 'leiter' ? `<div class="blatt ja" data-ziel style="position:static"><div class="t ja">Geschafft!</div><p>Diese Karte kommt später noch einmal.</p></div>`
     : `<div class="blatt ja" data-ziel style="position:static"><div class="t ja">Geschafft!</div>${lohn}</div>`;
   const voll = A.vollJetzt ? `<div class="tipp"><b>Für heute ist deine Lese-Zeit voll.</b><br>Weiterlesen geht. Es bringt heute aber keine Zeit mehr.${LL.matheHeute(S.kasse && S.kasse.fremd, W().bildschirm, heute().tag).frei > 0 && !test() ? '<br><span class="gedaempft">In Mathe ist heute noch Zeit frei.</span>' : ''}</div>` : '';
@@ -515,8 +728,18 @@ function endeTeil(q, t) {
     <button class="ant fb-senden" data-act="fbFreiSenden">Abschicken</button>
     <button class="weissnicht" data-act="fbFreiWeg">Nein, weiter</button></div>`;
   const rundeFertig = f.runde && f.runde.karten >= KL.RUNDE ? `<div class="runde-fertig"><b>Runde geschafft!</b> 5 von 5 Karten.</div>` : '';
-  const weiter = A.ergebnis !== 'aufloesung' ? KL.weiterText(INH, f, t) : null;
-  const noch = A.ergebnis !== 'aufloesung' ? KL.nochEine(INH, f, A.text) : null;
+  // Auftrag 77: der andere Weg hat seine eigene Folge ohne Kette; nach der Entscheidungs-Folge kommt erst die Entscheidung
+  if (A.anders) return kopf + voll + rundeFertig + andersEnde(t);
+  const wt = !A.e && wartend().find(x => x.text === t.id);
+  if (wt) {
+    const noch = KL.nochEine(INH, f, A.text);
+    return `${kopf}${voll}${rundeFertig}
+      <button class="naechste-folge" data-act="entscheidung" data-s="${esc(wt.serie)}" data-ziel><b>Nächste Folge</b><span>Vorher entscheidest du, wie es weitergeht.</span></button>
+      ${noch ? `<button class="wahl" data-act="nochEine"><b>Noch eine Frage zum Text</b>Der Text bleibt stehen.</button>` : ''}
+      <button class="btn" data-act="start">Zum Start</button>`;
+  }
+  const weiter = A.ergebnis !== 'aufloesung' || A.e ? KL.weiterText(INH, f, t) : null;
+  const noch = A.ergebnis !== 'aufloesung' || A.e ? KL.nochEine(INH, f, A.text) : null;
   const letzte = weiter == null && t.beat === KL.folgeVon(INH, t).y;
   // Nach der letzten offenen Folge springt „weiter“ zurück an eine frühere Folge mit offenen Fragen: dann nicht „Wie geht es weiter?“
   const zurueckInStory = !!weiter && (weiter.beat < t.beat || (weiter.beat === t.beat && (weiter.teil || 0) < (t.teil || 0)));
@@ -530,7 +753,7 @@ function endeTeil(q, t) {
   const folgen = KL.folgenStand(INH, f, t.story), y = KL.folgeVon(INH, t).y, gel = folgen.filter(x => x.gelesen).length;
   const i = Math.max(0, folgen.findIndex(x => x.beat === t.beat));
   const playlist = weiter && !zurueckInStory ? `<section class="playlist" data-ziel><div class="pl-kopf"><b>${esc((storyVon(t.story) || {}).titel || '')}</b><small>${esc(sr && sr.staffeln.length > 1 ? sr.titel + ' · ' + stt : sr ? sr.titel : '')} · ${gel}/${y}</small></div>
-      ${folgen.slice(Math.max(0, i - 1), i + 3).map(x => `<div class="pl-folge${x.beat === t.beat ? ' eben' : ''}${x.beat === weiter.beat ? ' naechste' : ''}"><span class="nr">${x.beat}</span><span class="ti"><b>${esc(x.titel)}</b><small>${x.beat === t.beat ? 'eben gelesen' : x.beat === weiter.beat ? 'als Nächstes' : x.gelesen ? '✓ gelesen' : 'offen'}</small></span><span class="st">${x.gelesen ? '✓' : x.beat === weiter.beat ? '›' : ''}</span></div>`).join('')}
+      ${folgen.slice(Math.max(0, i - 1), i + 3).map(x => `<div class="pl-folge${x.beat === t.beat ? ' eben' : ''}${x.beat === weiter.beat ? ' naechste' : ''}">${nrOderSchloss(x, t.story, sr, f)}<span class="ti"><b>${esc(x.titel)}</b><small>${x.beat === t.beat ? 'eben gelesen' : x.beat === weiter.beat ? 'als Nächstes' : x.gelesen ? '✓ gelesen' : 'offen'}</small></span><span class="st">${x.gelesen ? '✓' : x.beat === weiter.beat ? '›' : ''}</span></div>`).join('')}
     </section>` : '';
   return `${kopf}${voll}${rundeFertig}
     ${playlist}
@@ -541,8 +764,51 @@ function endeTeil(q, t) {
     ${morgen ? `<section class="morgen-kasten"><div class="morgen-kopf">${esc(amText(morgen.am))}: <b>${esc(morgen.story.titel)}</b></div>
       <div class="mini">${iconHtml(morgen.story.id, false)}<span>${esc(morgen.story.kurz || '')}</span></div>${t.teaser ? `<p class="morgen-teaser">${esc(t.teaser)}</p>` : ''}</section>`
       : letzte && t.teaser ? `<p class="gedaempft">${esc(t.teaser)}</p>` : ''}
+    ${t.beat === KL.folgeVon(INH, t).y ? andereWegeHtml(t.story) : ''}
     ${andere.length && !weiter ? `<p class="wahl-kopf"><b>${morgen ? 'Bis dahin: andere Geschichten' : 'Etwas anderes'}</b></p>${andere.map(s => `<button class="wahl" data-act="storyWahl" data-s="${esc(s.id)}"><span class="mini">${iconHtml(s.id, false)}<span><b>${esc(s.titel)}</b>${neuMarke(s.id)}${esc(s.kurz || '')}</span></span></button>`).join('')}`
       : (!weiter ? '<p>Neue Folgen kommen bald.</p>' : '')}
+    <button class="btn" data-act="start">Zum Start</button>`;
+}
+// Nachtrag 77b (alle Serien, nur Optik): Folgen, vor denen in der Serie noch eine ungelesene Folge liegt, zeigen ein Schloss
+const SCHLOSS = '<svg class="schloss" viewBox="0 0 16 18" width="14" height="16" aria-label="Davor fehlt noch eine Folge"><path d="M4 8V5.5a4 4 0 0 1 8 0V8" fill="none" stroke="currentColor" stroke-width="2"/><rect x="1.5" y="8" width="13" height="9" rx="2" fill="currentColor"/></svg>';
+function nrOderSchloss(fo, story, sr, f) {
+  const zu = sr && !fo.gelesen && KL.lueckeVor(INH, f, sr, story, fo.beat);
+  return `<span class="nr${zu ? ' zu' : ''}">${zu ? SCHLOSS : fo.beat}</span>`;
+}
+// Zeile „… wartet auf deine Entscheidung“ in der Folgenliste (statt der ausgeblendeten Folgen)
+function wartetZeile(story) {
+  const o = INH_ALLE && Object.values(INH_ALLE.offen || {}).find(x => x.story === story);
+  if (!o) return '';
+  const w = wartend().find(x => x.text === o.text), t = eText(o);
+  const inner = `<span class="nr zu">?</span><span class="ti"><b>${esc(EN.wartetText(t && t.entscheidung))}</b><small>${w ? 'Jetzt entscheiden' : `Nach Folge ${t ? t.beat : ''} entscheidest du, wie es weitergeht.`}</small></span>${w ? '<em class="jetzt">›</em>' : ''}`;
+  return w ? `<button class="tv-folge wartet" data-act="entscheidung" data-s="${esc(w.serie)}">${inner}</button>` : `<div class="tv-folge wartet">${inner}</div>`;
+}
+// „Was wäre gewesen?“ (77b): nach der letzten Folge der Staffel, danach dauerhaft auf der Kanalseite
+function andereWegeHtml(story, kanal = false) {
+  if (!BASIS) return '';
+  const f = fs(), l = EN.andereWege(BASIS, wahlen(), story);
+  if (!l.length) return '';
+  const tag = heute().tag;
+  f.andersAngeboten = f.andersAngeboten || {};
+  const knoepfe = l.map(x => {
+    const k = `${x.schluessel}|${x.wahl}`;
+    if (f.andersAngeboten[k] !== tag) { f.andersAngeboten[k] = tag; protokoll('lese_anderer_weg', { serie: x.serie, story, schluessel: x.schluessel, wahl: x.wahl, aktion: 'angeboten' }); }
+    const gel = x.texte.filter(id => f.gelesen[id]).length, offen = x.texte.some(id => INH.texte[id] && KL.frageFuer(INH, f, id));
+    const inner = `<b>Der andere Weg: ${esc(x.satz)}</b>${gel ? `${gel} von ${x.texte.length} ${x.texte.length === 1 ? 'Folge' : 'Folgen'} gelesen` : `${x.texte.length} ${x.texte.length === 1 ? 'Folge' : 'Folgen'}`}`;
+    return offen ? `<button class="${kanal ? 'tv-anders' : 'wahl'}" data-act="andererWeg" data-serie="${esc(x.serie)}" data-k="${esc(x.schluessel)}" data-w="${esc(x.wahl)}">${inner}</button>` : `<div class="${kanal ? 'tv-anders' : 'wahl'} fertig">${inner} ✓</div>`;
+  }).join('');
+  sichern();
+  return `<p class="${kanal ? 'tv-ueber' : 'wahl-kopf'}"><b>Was wäre gewesen?</b></p>${kanal ? '' : '<p class="gedaempft">Lies, wie es anders gekommen wäre. Deine Entscheidung bleibt.</p>'}${knoepfe}`;
+}
+// Ende einer Folge auf dem anderen Weg: nächste Folge dieses Wegs oder zurück
+function andersEnde(t) {
+  const f = fs(), a = t.anders;
+  const naechste = Object.values(INH.texte).filter(x => x.anders && x.anders.schluessel === a.schluessel && x.anders.wahl === a.wahl && x.anders.serie === a.serie && x.id !== t.id && KL.frageFuer(INH, f, x.id))
+    .sort((x, y) => x.beat - y.beat || (x.teil || 0) - (y.teil || 0))[0];
+  const noch = KL.nochEine(INH, f, t.id);
+  return `${naechste ? `<button class="naechste-folge" data-act="andererWeg" data-serie="${esc(a.serie)}" data-k="${esc(a.schluessel)}" data-w="${esc(a.wahl)}"><b>Weiter auf dem anderen Weg: Folge ${naechste.beat}</b><span>${esc(naechste.titel || '')}</span></button>` : '<p><b>Das war der andere Weg.</b> Deine Entscheidung bleibt, wie sie ist.</p>'}
+    ${noch ? `<button class="wahl" data-act="nochEine"><b>Noch eine Frage zum Text</b>Der Text bleibt stehen.</button>` : ''}
+    <button class="wahl" data-act="kanal" data-s="${esc(a.serie)}"><b>Zur Serie</b></button>
     <button class="btn" data-act="start">Zum Start</button>`;
 }
 let stoppTimer = null;
@@ -558,6 +824,7 @@ function stoppBalken() {
 }
 // Antwort auf die Hauptfrage
 function antworten(id) {
+  if (A.e) return eGrundAntwort(id);
   const q = INH.fragen[A.frage];
   const a = A.zug.find(x => x.id === id);
   if (!a) return;
@@ -583,6 +850,7 @@ function antworten(id) {
 }
 function naechsterVersuch(abstand) {
   A.versuch += 1; A.phase = 'frage';
+  if (A.e) { eZug(); return zeigeKarte(); }
   neuZiehen(abstand);
   zeigeKarte();
 }
@@ -596,11 +864,11 @@ function zfAntwort(ok) {
   void zf;
 }
 function belegAntwort(i) {
-  const q = INH.fragen[A.frage];
+  const q = qAkt();
   const ok = i === q.beleg[0];
   if (A.phase === 'belegMarkiert' && !ok) return;
-  protokoll('lese_beleg', { karte: A.nr, versuch: A.belegVersuch, absatz: i, richtig: ok });
-  if (ok) return karteFertig();
+  protokoll('lese_beleg', { karte: A.nr, versuch: A.belegVersuch, absatz: i, richtig: ok, ...(A.e ? { entscheidung: A.e.schluessel } : {}) });
+  if (ok) return A.e ? eNachBeleg() : karteFertig();
   A.belegHinweis = true;
   if (A.belegVersuch === 1) { A.belegVersuch = 2; A.phase = 'belegHinweis'; }
   else { A.belegVersuch = 3; A.phase = 'belegMarkiert'; }
@@ -615,10 +883,11 @@ function karteFertig() {
   const vorher = heute().sek;
   const g = k ? LL.verdienen(k, heute(), roh, R(), { ms, neueFolge: !f.gelesen[A.text] }) : { plus: 0, voll: false };
   A.lohnPlus = g.plus; A.vollJetzt = g.voll && vorher < LL.grenzeSek(R(), heute().tag);
+  if (A.anders && !f.gelesen[A.text]) protokoll('lese_anderer_weg', { serie: A.anders.serie, story: A.story, schluessel: A.anders.schluessel, wahl: A.anders.wahl, text: A.text, aktion: 'gelesen' });
   f.gelesen[A.text] = true;
   // Auftrag 67: Geschichte fertig, wenn die letzte Folge mit voll, hinweis oder leiter endet (Tag merken)
-  { const tt = INH.texte[A.text]; if (KL.FERTIG_ERGEBNIS.includes(A.ergebnis) && tt.beat === KL.folgeVon(INH, tt).y && !f.fertig[tt.story]) f.fertig[tt.story] = heute().tag; }
-  A.fb = KL.abschlussFrage(INH, f, INH.texte[A.text]);
+  { const tt = INH.texte[A.text]; if (!tt.anders && KL.FERTIG_ERGEBNIS.includes(A.ergebnis) && tt.beat === KL.folgeVon(INH, tt).y && !f.fertig[tt.story]) f.fertig[tt.story] = heute().tag; }
+  A.fb = A.anders ? null : KL.abschlussFrage(INH, f, INH.texte[A.text]);
   if (A.fb) { A.fbSeit = Date.now(); protokoll('lese_story_feedback_gezeigt', { story: A.story, text: A.text }); }
   if (A.ergebnis === 'voll' || A.ergebnis === 'hinweis') { f.erledigt[q.id] = true; delete f.zurueck[q.id]; }
   else { f.zurueck[q.id] = { karte: A.nr, t: new Date().toISOString() }; protokoll('lese_zurueckgelegt', { karte: A.nr, frage: q.id }); }
@@ -680,9 +949,9 @@ function zeigeKanal(serieId, auf) {
     const liste = auf ? `<div class="tv-folgen">${KL.folgenStand(INH, f, st.id).map(fo => {
       const tid = fo.texte.find(id => KL.frageFuer(INH, f, id));
       const st2 = fo.jetzt ? '<em class="jetzt">Jetzt ›</em>' : fo.gelesen && !fo.offen ? '<em class="ok">✓</em>' : fo.gelesen ? '<em>Frage offen</em>' : '<em>offen</em>';
-      const inner = `<span class="nr">${fo.beat}</span><span class="ti"><b>${esc(fo.titel)}</b><small>${fo.gelesen ? '✓ gelesen' : `${fo.texte.reduce((n, id) => n + Object.values(INH.fragen).filter(q => q.text === id).length, 0)} Fragen`}</small></span>${st2}`;
+      const inner = `${nrOderSchloss(fo, st.id, sr, f)}<span class="ti"><b>${esc(fo.titel)}</b><small>${fo.gelesen ? '✓ gelesen' : `${fo.texte.reduce((n, id) => n + Object.values(INH.fragen).filter(q => q.text === id).length, 0)} Fragen`}</small></span>${st2}`;
       return tid ? `<button class="tv-folge${fo.jetzt ? ' jetzt' : ''}" data-act="folge" data-s="${esc(st.id)}" data-t="${esc(tid)}">${inner}</button>` : `<div class="tv-folge fertig">${inner}</div>`;
-    }).join('')}</div>` : '';
+    }).join('')}${wartetZeile(st.id)}${letzteGelesen(st.id) ? andereWegeHtml(st.id, true) : ''}</div>` : '';
     return `<button class="tv-staffel${auf ? ' auf' : ''}" data-act="staffelAuf" data-s="${esc(st.id)}"><span class="tv-st-bild">${bildImg(st.icon, 'tv-st-ic')}</span><div><small>${esc(kopf)}</small><b>${esc(st.titel)}</b>${status}</div><span class="tv-pfeil">${auf ? '⌃' : '⌄'}</span></button>${liste}`;
   }).join('');
   $app.innerHTML = `<div class="screen start tv kanal">
@@ -693,6 +962,11 @@ function zeigeKanal(serieId, auf) {
     <div class="tv-staffeln">${zeilen}</div>
   </div>`;
   bilderEinsetzen();
+}
+// Letzte Folge der Staffel hat eine fertige Karte (dann gibt es „Was wäre gewesen?“)
+function letzteGelesen(story) {
+  const fo = KL.folgenStand(INH, fs(), story), y = (storyVon(story) || {}).folgen || fo.length;
+  return fo.some(x => x.beat === y && x.gelesen);
 }
 // „Etwas anderes“ vom Start aus
 function zeigeWahl() {
@@ -956,6 +1230,23 @@ document.addEventListener('click', async (ev) => {
     } break;
     case 'fbFreiWeg': if (A) { A.fbFrei = null; zeigeKarte(); } break;
     case 'antwort': if (A && A.phase === 'frage') antworten(el.dataset.id); break;
+    // Auftrag 77: Entscheidung
+    case 'entscheidung': { const w = ansicht === 'karte' ? 'weiter' : ansicht === 'kanal' ? 'kanal' : 'start'; if (ansicht === 'karte' && A) protokoll('lese_wahl', { art: 'entscheidung', story: A.story }); entscheidungOeffnen(el.dataset.s, w); break; }
+    case 'eWahl': if (A && A.e && A.phase === 'e_wahl') eWahl(el.dataset.w); break;
+    case 'eGrundWeiter': if (A && A.e && A.phase === 'e_grundZeigen') eNachGrund(); break;
+    case 'eJa': if (A && A.e && A.phase === 'e_bestaetigen') eBestaetigt(); break;
+    case 'eNein': if (A && A.e && A.phase === 'e_bestaetigen') { A.e.umentschieden += 1; A.e.wahl = null; A.e.q = null; A.phase = 'e_wahl'; A.versuch = 1; A.belegHinweis = false; zeigeKarte(true); } break;
+    case 'nfWahl': if (NF) { NF.wahl = el.dataset.w; zeigeNachfrage(); } break;
+    case 'nfNein': if (NF) { NF.wahl = null; zeigeNachfrage(); } break;
+    case 'nfJa': if (NF && NF.wahl) nachfrageFertig(); break;
+    case 'andererWeg': if (INH && BASIS) {
+      const weg = Object.values(INH.texte).filter(t => t.anders && t.anders.serie === el.dataset.serie && t.anders.schluessel === el.dataset.k && t.anders.wahl === el.dataset.w)
+        .sort((a, b) => a.beat - b.beat || (a.teil || 0) - (b.teil || 0));
+      const tid = (weg.find(t => KL.frageFuer(INH, fs(), t.id)) || {}).id;
+      if (!tid) break;
+      protokoll('lese_wahl', { art: 'anderer_weg', story: INH.texte[tid].story, text: tid });
+      karteStarten(INH.texte[tid].story, 'anderer_weg', tid);
+    } break;
     case 'verstanden': if (A && (A.phase === 'hinweis' || A.phase === 'stopp')) naechsterVersuch(Math.max(1, A.stufe - 1)); break;
     case 'zf': if (A && (A.phase === 'leiter1' || A.phase === 'leiter2')) zfAntwort(el.dataset.id === 'ja'); break;
     case 'leiterWeiter': if (A.zfNr === 0) { A.zfNr = 1; A.phase = 'leiter2'; protokoll('lese_leiter', { karte: A.nr, stufe: 'satz' }); A.gezeigt = Date.now(); } else A.phase = 'merksatz'; zeigeKarte(); break;

@@ -28,10 +28,11 @@ import * as FB from '../js/feedback.js';
 import { Lernplan } from './lernplan.mjs';
 import * as LA from './lesen-auswertung.js';
 import * as LL from '../lesen/lesen-logik.js';
+import * as EN from '../lesen/entscheidung.js';
 import { allesNeuLaden } from '../js/neuladen.js';
 import * as TWE from './themenwahl-eltern.js';
 
-export const ELTERN_VERSION = '1.81.1';
+export const ELTERN_VERSION = '1.82.0';
 const KEY = 'eltern-v1';
 const MIN_APP = '1.4.0'; // ab dieser Version übernimmt die Übungs-App Einstellungen aus der Ferne
 
@@ -2325,7 +2326,7 @@ function mehrSeite() {
 
 // ---------- Reiter „Lesen“ (Auftrag 59 Schritt 5, Variante C) ----------
 // Liest das Lese-Protokoll (daten/<name>/lesen/<geraet>/<tag>.json, 14 Tage), die Konto-Dateien und die Liste der Geschichten.
-const LS = { kind: null, eintraege: [], ersterTag: null, fragen: {}, texte: {}, fragenLaedt: false, konto: [], storylines: null, geladen: 0, laedt: false, fehler: null };
+const LS = { kind: null, eintraege: [], ersterTag: null, fragen: {}, texte: {}, fragenLaedt: false, konto: [], storylines: null, serien: [], entscheidungen: {}, geladen: 0, laedt: false, fehler: null };
 async function leseLaden(o, neu = false) {
   await RB.auffrischen(C, { maxAlter: 60000 }); // Liste höchstens 1 Min. alt (Abbild des Daten-Repos)
   if (LS.laedt || (!neu && LS.kind === o && Date.now() - LS.geladen < 5 * 60e3)) return;
@@ -2334,7 +2335,7 @@ async function leseLaden(o, neu = false) {
     const ab = letzteTageKey(29), ein = [];
     const ordner = await RB.ordner(C, `daten/${o}/lesen`);
     let ersterTag = null;
-    for (const d of ordner.filter(x => x.type === 'dir' && x.name !== 'inhalt')) {
+    for (const d of ordner.filter(x => x.type === 'dir' && x.name !== 'inhalt' && x.name !== 'entscheidungen')) {
       const dateien = (await RB.ordner(C, d.path)).filter(f => /^\d{4}-\d{2}-\d{2}\.json$/.test(f.name));
       // Erster Lesetag: aus den geladenen Karten; nur wenn es ältere Dateien als 30 Tage gibt, das Datum der ältesten Datei
       for (const f of dateien) if (f.name.slice(0, 10) < ab && (!ersterTag || f.name.slice(0, 10) < ersterTag)) ersterTag = f.name.slice(0, 10);
@@ -2348,7 +2349,12 @@ async function leseLaden(o, neu = false) {
       try { const k = await RB.datei(C, f.path); if (k) konto.push(k); } catch (e) { /* diese Quelle später */ }
     }
     let sl = null; try { sl = await RB.datei(C, `daten/${o}/lesen/inhalt/storylines.json`); } catch (e) { /* ohne Liste */ }
-    Object.assign(LS, { kind: o, eintraege: ein, ersterTag, fragen: LS.kind === o ? LS.fragen : {}, texte: LS.kind === o ? LS.texte : {}, konto, storylines: sl && Array.isArray(sl.storylines) ? sl.storylines : [], geladen: Date.now(), fehler: null });
+    // Auftrag 77: Entscheidungen je Serie (lesen/entscheidungen/<serie>.json)
+    const ent = {};
+    if (ordner.some(x => x.name === 'entscheidungen')) for (const f of (await RB.ordner(C, `daten/${o}/lesen/entscheidungen`)).filter(f => f.name.endsWith('.json'))) {
+      try { const d = await RB.datei(C, f.path); if (d) ent[f.name.slice(0, -5)] = EN.dateiVon(d, f.name.slice(0, -5)); } catch (e) { /* diese Serie später */ }
+    }
+    Object.assign(LS, { entscheidungen: ent, serien: sl && Array.isArray(sl.serien) ? sl.serien : [], kind: o, eintraege: ein, ersterTag, fragen: LS.kind === o ? LS.fragen : {}, texte: LS.kind === o ? LS.texte : {}, konto, storylines: sl && Array.isArray(sl.storylines) ? sl.storylines : [], geladen: Date.now(), fehler: null });
   } catch (e) { LS.fehler = e.message || 'Laden hat nicht geklappt.'; LS.kind = o; LS.geladen = Date.now(); }
   LS.laedt = false;
   if (['lesen', 'uebersicht', 'leseverlauf'].includes(route.seite)) zeichne();
@@ -2396,7 +2402,7 @@ const leMin = (sek) => sek < 60 ? `${Math.round(sek)} s` : `${Math.round(sek / 6
 const leStory = (id) => ((LS.storylines || []).find(x => x.id === id) || {}).titel || id || '';
 // Frage-Dateien der gezeigten Karten nachladen (nur zum Anzeigen von Frage und Antworten)
 async function leseFragenLaden(ids, texte = []) {
-  const fehlt = [...new Set(ids)].filter(id => id && !(id in LS.fragen));
+  const fehlt = [...new Set(ids)].filter(id => id && !(id in LS.fragen) && !String(id).startsWith('entscheidung:'));
   const fehltT = [...new Set(texte)].filter(id => id && !(id in LS.texte));
   if ((!fehlt.length && !fehltT.length) || LS.fragenLaedt) return;
   LS.fragenLaedt = true; M.lauf('reiter', 'leseverlauf');
@@ -2420,7 +2426,8 @@ function leseKarteHtml(k) {
   const geaendert = q && s.v != null && q.v != null && q.v !== s.v;
   const at = (id) => geaendert ? null : LA.antwortText(q, id);
   const merk = [s.sicher ? 'sichere Karte' : '', s.eingewoehnung ? 'Eingewöhnung' : '', s.frage_im_text > 1 ? `${s.frage_im_text}. Frage zum Text` : '', s.neu_typ ? 'neuer Fragetyp' : '', s.wieder ? `kam wieder${s.nach_karten ? ` nach ${s.nach_karten} Karten` : ''}` : ''].filter(Boolean);
-  const ab = q ? LA.leseAblauf(k, q, LS.texte[k.text]) : null;
+  const istE = s.fragetyp === 'E1';
+  const ab = istE ? LA.entscheidungAblauf(k, LS.texte[k.text]) : q ? LA.leseAblauf(k, q, LS.texte[k.text]) : null;
   const ablauf = ab ? `<ol class="lv-ablauf">${ab.schritte.map(x => `<li class="la la-${x.art}${x.ok === true ? ' ok' : x.ok === false ? ' nein' : ''}${x.klein ? ' klein-schritt' : ''}">
       <span class="la-kopf">${x.t ? `<span class="la-zeit">${uhrSek(x.t)}</span>` : ''}<b>${esc(x.titel)}</b></span>
       ${x.text ? `<span class="la-text">${esc(x.text)}</span>` : ''}${x.zusatz ? `<span class="klein gedaempft block">${esc(x.zusatz)}</span>` : ''}
@@ -2432,13 +2439,40 @@ function leseKarteHtml(k) {
   return `<details class="karte lv-karte" data-lv="${esc(k.id)}"${LV_OFFEN.has(k.id) ? ' open' : ''}>
     <summary><span class="lv-zeit">${uhr(k.t)}</span><span class="lv-titel"><b>${esc(leStory(k.story))}${s.beat ? ` · Folge ${s.beat}` : ''}</b><span class="klein gedaempft block">${esc((q && !geaendert && q.typ === s.fragetyp && q.typName) || LA.typName(s.fragetyp || ''))} · Stufe ${s.stufe || '–'} · Gerüst ${s.geruest || '–'}${merk.length ? ' · ' + merk.join(' · ') : ''}</span></span><span class="lv-erg lv-${leErgKlasse(k.ergebnis)}">${leErgName(k.ergebnis)}</span></summary>
     <div class="lv-inhalt">
-      ${q ? '' : k.frage in LS.fragen ? `<p class="klein gedaempft">Frage ${esc(k.frage)} gibt es im Inhalt nicht mehr.</p>` : `<p class="klein gedaempft">Frage wird geladen …</p>`}
+      ${q || istE ? '' : k.frage in LS.fragen ? `<p class="klein gedaempft">Frage ${esc(k.frage)} gibt es im Inhalt nicht mehr.</p>` : `<p class="klein gedaempft">Frage wird geladen …</p>`}
       ${geaendert ? `<p class="klein gedaempft">Die Frage wurde seitdem geändert (Version ${s.v} → ${q.v}). Antworten und Hinweise stehen deshalb nur als Kennung.</p>` : ''}
       ${ablauf}
       ${zeilen.length ? `<dl class="lv-zeilen">${zeilen.map(([a, b]) => `<dt>${a}</dt><dd>${b}</dd>`).join('')}</dl>` : ''}
       <p class="klein gedaempft">${k.sekunden ? `${leMin(k.sekunden)} · ` : ''}Karte ${k.nr} · ${esc(k.frage)}${s.v != null ? ` (Version ${s.v})` : ''}</p>
-      <a class="knopf" href="${WERKSTATT}${encodeURIComponent(k.frage)}" target="_blank" rel="noopener">In der Werkstatt öffnen</a>
+      ${istE ? '' : `<a class="knopf" href="${WERKSTATT}${encodeURIComponent(k.frage)}" target="_blank" rel="noopener">In der Werkstatt öffnen</a>`}
     </div></details>`;
+}
+// Auftrag 77: gespeicherte Entscheidungen je Serie, einzeln zurücksetzen (nur Eltern, mit Rückfrage)
+function entscheidungenKarte() {
+  const serien = Object.entries(LS.entscheidungen || {});
+  if (!serien.length) return '';
+  const texte = serien.flatMap(([, d]) => Object.values(d.entscheidungen).map(e => e.text)).filter(Boolean);
+  if (texte.some(id => !(id in LS.texte))) leseFragenLaden([], texte);
+  const serieName = (id) => ((LS.serien || []).find(x => x.id === id) || {}).titel || leStory(id);
+  const option = (e, k) => { const t = LS.texte[e.text]; return t && t.entscheidung && t.entscheidung.schluessel === k ? t.entscheidung.optionen.find(o => o.wahl === e.wahl) : null; };
+  return `<section class="karte liste-karte"><div class="karte-kopf"><h2>Entscheidungen</h2><span class="klein gedaempft">gelten für die ganze Serie</span></div>
+    ${serien.map(([sid, d]) => { const l = Object.entries(d.entscheidungen).sort((a, b) => (a[1].t || '') < (b[1].t || '') ? -1 : 1);
+      return `<p class="klein gedaempft pad"><b>${esc(serieName(sid))}</b>${l.length ? '' : ' · noch keine Entscheidung'}</p>
+      ${l.map(([k, e]) => { const o = option(e, k);
+        const vers = e.quelle === 'nachfrage' ? 'nachgefragt, ohne Grund' : `${e.grund_richtig ? `Grund im ${e.grund_versuche}. Versuch` : 'Grund nicht gefunden'}${e.beleg_richtig === true ? ' · Absatz sofort' : e.beleg_richtig === false ? ' · Absatz mit Hinweis' : ''}`;
+        return `<div class="bz-zeile"><div><span class="klein gedaempft block">${esc(k)} · ${esc(leStory(e.story))} · ${e.t ? esc(tagKurz(L.tagKey(new Date(e.t)))) : ''}</span><b>${esc(o ? o.satz || o.text : e.wahl)}</b>${e.grund ? `<span class="klein block">Weil: ${esc(e.grund)}</span>` : ''}<span class="klein gedaempft block">${esc(vers)}</span></div>
+          <button class="knopf klein-knopf" data-act="eReset" data-serie="${esc(sid)}" data-k="${esc(k)}">Zurücksetzen</button></div>`; }).join('')}`; }).join('')}
+    <p class="klein gedaempft pad">Zurücksetzen: ${esc(name())} wird beim nächsten Lesen noch einmal gefragt. Schon gelesene Folgen bleiben gelesen.</p></section>`;
+}
+async function entscheidungZuruecksetzen(sid, k) {
+  const o = LS.kind, pf = EN.pfad(o, sid);
+  for (let n = 0; n < 3; n++) {
+    const r = await U.dateiMitSha(C, pf);
+    if (!r.inhalt || !r.inhalt.entscheidungen || !r.inhalt.entscheidungen[k]) break;
+    const neu = EN.zuruecksetzen(r.inhalt, k, 'eltern');
+    if (await U.dateiSchreibenWenn(C, pf, JSON.stringify(neu, null, 1), r.sha, `${ordnerName(o)}: Lese-Entscheidung ${sid}/${k} zurückgesetzt`)) break;
+  }
+  await leseLaden(o, true);
 }
 function leseVerlaufSeite(tag) {
   if (LS.kind !== C.nutzer || (!LS.geladen && !LS.fehler)) leseLaden(C.nutzer);
@@ -2587,7 +2621,7 @@ function lesenSeite() {
       const gr = x.gruende.map(g => g.art === 'aufloesung' ? `${g.n}-mal bis zur Auflösung` : `${g.n}-mal dieselbe falsche Antwort${q && (g.v == null || q.v === g.v) && LA.antwortText(q, g.id) ? `: „${esc(LA.antwortText(q, g.id))}“` : ` (${esc(g.id)})`}`).join(' · ');
       return `<div class="bz-zeile lf-zeile"><div><b>${q ? esc(q.frage) : esc(x.frage)}</b><span class="klein gedaempft block">${esc(storyName(x.story))} · ${esc(LA.typName(x.fragetyp || ''))} · ${x.karten} ${x.karten === 1 ? 'Karte' : 'Karten'}</span><span class="klein block">${gr}</span>
         <a class="knopf lese-woche-knopf lf-knopf" href="${WERKSTATT}${encodeURIComponent(x.frage)}" target="_blank" rel="noopener">In der Werkstatt öffnen</a></div></div>`; }).join('')}</section>` : '';
-  const wuensche = `<section class="karte liste-karte"><div class="karte-kopf"><h2>Wünsche nach einer Geschichte</h2></div>
+  const wuensche = entscheidungenKarte() + `<section class="karte liste-karte"><div class="karte-kopf"><h2>Wünsche nach einer Geschichte</h2></div>
     ${alle.wuensche.length ? alle.wuensche.map(x => `<div class="bz-zeile"><div><span class="klein gedaempft block">${esc(tagKurz(L.tagKey(new Date(x.t))))}${x.folgen ? ` · ${x.gelesen} von ${x.folgen} Folgen gelesen` : ''}</span><b>„${esc(x.knopf)}“</b><span class="klein gedaempft block">${esc(storyName(x.story))}</span>${x.freitext ? `<span class="block">Geschrieben: „${esc(x.freitext)}“</span>` : ''}</div></div>`).join('')
       : '<p class="klein gedaempft pad">Kommt nach der letzten Folge einer Geschichte. Daraus plant der Lese-Chat neue Geschichten.</p>'}</section>`;
   const nach = Object.entries(r.nachgeschlagen).sort((a, b) => b[1] - a[1]);
@@ -3470,6 +3504,12 @@ document.addEventListener('click', (ev) => {
     case 'bzStufenAn': entwurf.bildschirm = { ...entwurf.bildschirm, stufenAn: el.dataset.w === 'true', schnitt: bzSchnitt(entwurf.bildschirm) }; meldung = null; zeichne(); break;
     case 'bzStufeNeu': { const st = entwurf.bildschirm.stufen.map(x => ({ ...x })); const l = st[st.length - 1]; st.push({ ab: Math.min(240, l.ab + 10), faktor: Math.min(2, Math.round((l.faktor + 0.25) * 20) / 20) }); entwurf.bildschirm = { ...entwurf.bildschirm, stufen: BS.stufenVon(st) }; meldung = null; zeichne(); break; }
     case 'bzStufeWeg': { const st = entwurf.bildschirm.stufen.filter((x, i) => i !== Number(el.dataset.i)); entwurf.bildschirm = { ...entwurf.bildschirm, stufen: BS.stufenVon(st) }; meldung = null; zeichne(); break; }
+    case 'eReset': {
+      const d = LS.entscheidungen[el.dataset.serie], e = d && d.entscheidungen[el.dataset.k];
+      if (!e || !confirm(`Entscheidung „${el.dataset.k}“ zurücksetzen? ${name()} wird beim nächsten Lesen noch einmal gefragt.`)) break;
+      entscheidungZuruecksetzen(el.dataset.serie, el.dataset.k).catch(err => { alert(`Zurücksetzen hat nicht geklappt: ${err.message || 'Fehler'}`); });
+      break;
+    }
     case 'leseAn': entwurf.lesen = { ...leseWerte(entwurf), an: el.dataset.w === 'true' }; meldung = null; zeichne(); break;
     case 'leseFaktor': entwurf.lesen = { ...leseWerte(entwurf), faktor: Number(el.dataset.w) }; meldung = null; zeichne(); break;
     case 'leseMax': entwurf.lesen = { ...leseWerte(entwurf), max: Number(el.dataset.w) }; meldung = null; zeichne(); break;
