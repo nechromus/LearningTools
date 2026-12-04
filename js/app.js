@@ -42,7 +42,7 @@ import { allesNeuLaden } from './neuladen.js';
 import * as TW from './themenwahl.js';
 import * as TWU from './themenwahl-ui.js';
 
-export const APP_VERSION = '2.65.1';
+export const APP_VERSION = '2.66.0';
 // Messpunkte Ladezeit (21.11.): Start, Hochladen, Abschicken, Formelsammlung. Testgeräte laden keine Messung hoch.
 M.init({ app: 'mathe', version: APP_VERSION });
 
@@ -2728,7 +2728,12 @@ function wartendeAufgabe() {
   const w = S.wartet;
   if (!w || !w.aufgabe || !Array.isArray(w.teile)) { S.wartet = null; return null; }
   S.wartet = null;
-  if (!((gewichte()[w.aufgabe.thema] || 0) > 0) || !erlaubt(w.aufgabe)) return null;
+  // Auftrag 79: Pflicht zum Wiederkommen gilt nur am selben Tag
+  if (w.ueberZwingend && !(S.ueber && S.ueber.tag === L.tagKey())) { delete w.ueberZwingend; delete w.ueberMal; }
+  // Fix 5.12.: Themen aus dem Wochenplan zählen auch (vorher kam eine wartende sin/cos/tan-Aufgabe nie wieder, weil die Pakete sie nicht kennen)
+  const wp = wpJetzt();
+  const aktiv = (gewichte()[w.aufgabe.thema] || 0) > 0 || (wp && wpArtenJetzt(wp).some(x => x.themen.includes(w.aufgabe.thema)));
+  if (!w.ueberZwingend && (!aktiv || !erlaubt(w.aufgabe))) return null;
   // Nachtrag 43b: feste Aufgabe inzwischen geändert (z. B. app-pyramide-7, Auftrag 42) → alte Fassung nicht fortsetzen
   if (!w.aufgabe.generator) {
     const jetzt = alleAufgaben().find(x => x.id === w.aufgabe.id);
@@ -2750,14 +2755,23 @@ function neueAufgabe() {
   // Neue Etappe: zuerst der Logbuch-Eintrag
   logbuchAktualisieren();
   if (ungelesen().length && zeigeLogbuchNeu()) return;
-  const alt = wartendeAufgabe();
+  // Auftrag 79: dieselbe Aufgabe 3-mal ohne Eingabe verlassen → dieselbe Art eine Stufe leichter
+  let leichter = null;
+  if (S.wartet && S.wartet.ueberZwingend && (S.wartet.ueberMal || 0) >= L.UEBER_LEICHTER_AB) {
+    const w = S.wartet.aufgabe; S.wartet = null;
+    if (w && w.generator && G.GENERATOREN[w.generator]) leichter = erzeuge(w.generator, Math.max(1, (w.stufe || 1) - 1));
+    if (leichter) leichter = { aufgabe: leichter, von: w.id, mal: S.ueber && S.ueber.je ? S.ueber.je[w.id] || 0 : 0 };
+  }
+  const alt = leichter ? null : wartendeAufgabe();
   if (alt) {
     A = alt;
     A.serienPos = serieWeiter();
     A.wartete = true;
     A.satz = undefined; A.textHilfe = false; A.hilfeAngeboten = false;
     A.bzStart = bzStufe();
-    protokoll(S, 'aufgabe_start', startInfoVon(A, { fortsetzung: true, teil: A.idx }));
+    const ueWieder = !!A.ueberZwingend;
+    A.ueberWieder = ueWieder;
+    protokoll(S, 'aufgabe_start', startInfoVon(A, { fortsetzung: true, teil: A.idx, ...(ueWieder ? { wieder_nach_ueberspringen: true, ueberspringen_mal: A.ueberMal || 0 } : {}) }));
     sichern();
     setzeAnsicht('aufgabe');
     zeigeAufgabe();
@@ -2770,7 +2784,7 @@ function neueAufgabe() {
   if (fokus) {
     kategorie = 'test';
     aufgabe = testAufgabe(fokus.thema, fokus.stufe);
-  }
+  } else if (leichter) { kategorie = 'leicht'; aufgabe = leichter.aufgabe; }
   let paketId = null;
   if (!aufgabe) {
     etappenAktualisieren();
@@ -2800,7 +2814,7 @@ function neueAufgabe() {
   if (anzahlModus) A.anzahlModus = anzahlModus.modus;
   if (aufgabe.typ === 'zuordnung') zuordnungVorbereiten();
   A.bzStart = bzStufe();
-  protokoll(S, 'aufgabe_start', startInfoVon(A, bonusWdh ? { bonusWiederholung: true } : {}));
+  protokoll(S, 'aufgabe_start', startInfoVon(A, { ...(bonusWdh ? { bonusWiederholung: true } : {}), ...(leichter ? { leichter_nach_ueberspringen: true, ueberspringen_von: leichter.von, ueberspringen_mal: leichter.mal } : {}) }));
   S.verlauf.letzteIds = [...S.verlauf.letzteIds, aufgabe.id].slice(-20);
   if (!A.test) { etappeMerken(aufgabe); heuteZaehlen(aufgabe); wpZaehlen(aufgabe); if (wpJetzt()) wpGestartet(wpInfo, aufgabe); }
   if (aufgabe.typ === 'detektiv') detektivZaehlen(aufgabe.id);
@@ -3251,7 +3265,7 @@ function zeigeAufgabe() {
     </header>
     ${bzLeisteStand() && zeitZeigen() ? BZS.leisteHtml(bzLeisteStand(), bzKonto(), BZ()) : ''}
     <main class="aufgabe-inhalt">
-      ${A.wartete && !A.fertig && A.teile.every(t => !t.versuche.length) ? '<p class="wartet-hinweis">Diese Aufgabe wartet noch auf dich.</p>' : ''}
+      ${A.wartete && !A.fertig && A.teile.every(t => !t.versuche.length) ? `<p class="wartet-hinweis">${A.ueberWieder ? esc(L.UEBER_HINWEIS) : 'Diese Aufgabe wartet noch auf dich.'}</p>` : ''}
       ${A.uzHinweis && !A.fertig ? '<div class="uz-hinweis"><b>Für heute hast du dein Pensum erreicht.</b><br>Die laufende Aufgabe kannst du noch fertig machen.</div>' : ''}
       <article class="karte aufgabe${a.bonus ? ' bonus' : ''}">
         ${a.bonus ? `<div class="bonus-kopf"><span class="bonus-label">Bonus · freiwillig</span>${!A.fertig && A.teile.every(t => !t.versuche.length) ? '<button class="btn-text klein" data-act="ueberspringen">Überspringen</button>' : ''}</div>` : ''}
@@ -3479,10 +3493,17 @@ function textHilfeJa() {
 function beendenJetzt() {
   if (A && !A.fertig) {
     const ohneEingabe = A.teile.every(t => !t.versuche.length);
-    protokoll(S, 'aufgabe_abgebrochen', { id: A.aufgabe.id, teil: A.idx, ms: Date.now() - A.start, ohneEingabe, thema: A.aufgabe.thema, wartet: !A.aufgabe.bonus });
+    // Auftrag 79 (Schalter werte.ueberspringen_grenze): die ersten n Abbrüche ohne Eingabe am Tag sind frei, danach kommt die Aufgabe wieder
+    const ue = ohneEingabe && !A.aufgabe.bonus && !A.test && Number.isInteger(S.ueberGrenze) ? L.ueberspringenZaehlen(S, A.aufgabe.id, S.ueberGrenze, L.tagKey()) : null;
+    protokoll(S, 'aufgabe_abgebrochen', { id: A.aufgabe.id, teil: A.idx, ms: Date.now() - A.start, ohneEingabe, thema: A.aufgabe.thema, wartet: !A.aufgabe.bonus && !(ue && ue.frei), ...(ue ? { ueberspringen_nr: ue.nr } : {}) });
+    if (ue && ue.grenzeJetzt) protokoll(S, 'ueberspringen_grenze', { id: A.aufgabe.id, nr: ue.nr, grenze: S.ueberGrenze });
     if (!A.test) { paketZeitBuchen(A.paket, Date.now() - A.start); wpBuchen(A.aufgabe, Date.now() - A.start); }
     // Freiwillige Bonus-Aufgaben dürfen weg. Alle anderen warten, bis sie gelöst sind.
-    if (!A.aufgabe.bonus && !A.test) S.wartet = aufgabeSchnappschuss();
+    if (!A.aufgabe.bonus && !A.test) {
+      S.wartet = ue && ue.frei ? null : aufgabeSchnappschuss();
+      if (S.wartet) { delete S.wartet.ueberZwingend; delete S.wartet.ueberMal; delete S.wartet.ueberWieder; }
+      if (S.wartet && ue) { S.wartet.ueberZwingend = true; S.wartet.ueberMal = ue.mal; }
+    }
     // Die verlassene Aufgabe zählt nicht für die Serie
     S.serie.pos = Math.max(0, S.serie.pos - 1);
   }

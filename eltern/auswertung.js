@@ -638,6 +638,8 @@ export function einstellungsDatei(alt, werte, geaenderteStufen, jetzt = new Date
       ...(alt && alt.werte && alt.werte.befristet ? { befristet: alt.werte.befristet } : {}),
       // Kassenbuch der Bildschirmzeit (Auftrag 59): setzt der App-Chat, die Eltern-App übernimmt es unverändert
       ...(alt && alt.werte && typeof alt.werte.kasse === 'boolean' ? { kasse: alt.werte.kasse } : {}),
+      // Freies Überspringen je Tag (Auftrag 79): setzt der App-Chat, die Eltern-App übernimmt es unverändert
+      ...(alt && alt.werte && Number.isInteger(alt.werte.ueberspringen_grenze) ? { ueberspringen_grenze: alt.werte.ueberspringen_grenze } : {}),
       ...(werte.lesen ? { lesen: lesenDatei(werte.lesen, tagKey(jetzt)) } : {}),
       ...(eingriffeDatei(werte.eingriffe, jetzt).length ? { eingriffe: eingriffeDatei(werte.eingriffe, jetzt) } : {}),
       ...(werte.splitter ? { splitter: { preise: werte.splitter.preise, boni: werte.splitter.boni.slice(-50), frei: werte.splitter.frei } } : {}) }

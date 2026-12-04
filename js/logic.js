@@ -1729,6 +1729,11 @@ export function fernAnwenden(z, datei) {
   }
   // Kassenbuch der Bildschirmzeit (Auftrag 59): ein Konto für Mathe- und Lese-App
   if (typeof w.kasse === 'boolean' && w.kasse !== !!z.kasseAn) { z.kasseAn = w.kasse; geaendert.push('kasse'); }
+  // Auftrag 79: freie Abbrüche ohne Eingabe je Tag (Zahl); ohne Zahl aus
+  if ('ueberspringen_grenze' in w) {
+    const g = Number.isInteger(w.ueberspringen_grenze) && w.ueberspringen_grenze >= 0 ? Math.min(w.ueberspringen_grenze, 20) : null;
+    if (g !== (z.ueberGrenze ?? null)) { if (g == null) delete z.ueberGrenze; else z.ueberGrenze = g; geaendert.push('ueberspringen'); }
+  }
   if (typeof w.etappe_anzeigen === 'boolean' && w.etappe_anzeigen !== !!z.etappeAnzeigen) { z.etappeAnzeigen = w.etappe_anzeigen; geaendert.push('etappeAnzeigen'); }
   // Gestaltung pro Kind: schrein (Standard) oder sternzeit („Logbuch Sternzeit“)
   if (GESTALTUNGEN.includes(w.gestaltung) && w.gestaltung !== (z.gestaltung || 'schrein')) { z.gestaltung = w.gestaltung; geaendert.push('gestaltung'); }
@@ -1849,3 +1854,14 @@ export function artSchluessel(a) {
 }
 // Ergebnis zählt als „1. Versuch“? Nicht, wenn dieselbe Aufgabe nach einer gezeigten Lösung wiederkam.
 export const erstZaehlt = (ende) => !!ende && ende.ergebnis === 'erst' && !ende.gleiche_aufgabe;
+
+// Auftrag 79: Abbruch ohne Eingabe zählen. Die ersten `grenze` am Tag sind frei (Aufgabe wird verworfen), danach wartet die Aufgabe.
+// z.ueber = { tag, n (Abbrüche ohne Eingabe heute), je { id: wie oft diese Aufgabe } }
+export function ueberspringenZaehlen(z, id, grenze, heute) {
+  if (!z.ueber || z.ueber.tag !== heute) z.ueber = { tag: heute, n: 0, je: {} };
+  const u = z.ueber;
+  u.n += 1; u.je[id] = (u.je[id] || 0) + 1;
+  return { nr: u.n, mal: u.je[id], frei: u.n <= grenze, grenzeJetzt: u.n === grenze + 1 };
+}
+export const UEBER_LEICHTER_AB = 3;
+export const UEBER_HINWEIS = 'Diese Aufgabe wartet noch auf dich. Fang mit dem ersten Schritt an. Hilf mir hilft dir, wenn du nicht weiterkommst.';
