@@ -16,7 +16,7 @@ import * as KL from './karte-logik.js';
 import * as EN from './entscheidung.js';
 import { allesNeuLaden } from '../js/neuladen.js';
 
-export const LESE_VERSION = '0.16.0';
+export const LESE_VERSION = '0.16.1';
 // Messpunkte Ladezeit (21.11.): Start, Hochladen, Inhalt, Abschicken. Testgeräte laden keine Messung hoch.
 M.init({ app: 'lesen', version: LESE_VERSION });
 const KEY = 'archiv-v1', LOG_KEY = 'archiv-v1-log';
@@ -33,7 +33,7 @@ function laden() {
   try { log = JSON.parse(localStorage.getItem(LOG_KEY) || '[]'); } catch (e) { log = []; }
   return {
     name: s.name || '', geraetId: s.geraetId || neueId(), upload: { tage: {}, ...(s.upload || {}) },
-    einst: s.einst || null, kasse: s.kasse || null, tag: s.tag || null, pin: s.pin || null, lese: s.lese || null, entscheid: s.entscheid || {}, entscheidTest: s.entscheidTest || {}, laufend: s.laufend || null, inhaltGemeldet: s.inhaltGemeldet || null, log: Array.isArray(log) ? log : []
+    einst: s.einst || null, kasse: s.kasse || null, tag: s.tag || null, pin: s.pin || null, lese: s.lese || null, einrichtungGemeldet: s.einrichtungGemeldet || null, entscheid: s.entscheid || {}, entscheidTest: s.entscheidTest || {}, laufend: s.laufend || null, inhaltGemeldet: s.inhaltGemeldet || null, log: Array.isArray(log) ? log : []
   };
 }
 const S = laden();
@@ -1097,10 +1097,13 @@ let scanStopp = null;
 function zeigeEinrichtung(meldung = '') {
   bodyStyle(null);
   ansicht = 'einrichtung';
+  // Auftrag 78: einmal am Tag protokollieren (wird nach der Einrichtung hochgeladen)
+  { const tag = heute().tag; if (S.einrichtungGemeldet !== tag) { S.einrichtungGemeldet = tag; protokoll('einrichtung_fehlt', { grund: 'kein_schluessel' }); sichern(); } }
   $app.innerHTML = `<div class="screen einrichten">
     <header class="start-kopf marke">${sechseck(56, '#E3E6F5', '#33408F', BUCH)}<div><h1>Archiv der Welten</h1><p class="gedaempft">Einrichten</p></div></header>
-    <p>Scanne den QR-Code für das Kinder-Handy aus der Eltern-App. Mit dem Code „Weitere Eltern-App“ wird dieses Handy ein Testgerät.</p>
+    <p><b>Die App ist noch nicht eingerichtet. Ohne Einrichtung werden deine Lesekarten nicht gespeichert und du bekommst keine Bildschirmzeit. Bitte Mama oder Papa, den QR-Code zu scannen.</b></p>
     <button class="btn btn-haupt btn-gross" data-act="scannen">QR-Code scannen</button>
+    <p class="gedaempft klein">Den QR-Code findest du in der Eltern-App unter Einstellungen → Kinder-Handy. Mit dem Code „Weitere Eltern-App“ wird dieses Handy ein Testgerät.</p>
     <video id="kamera" playsinline muted hidden></video>
     <details><summary>Link einfügen</summary><textarea id="link" aria-label="Link aus der Eltern-App"></textarea><button class="btn" data-act="linkOk">Übernehmen</button></details>
     ${meldung ? `<p class="meldung">${esc(meldung)}</p>` : ''}
@@ -1261,6 +1264,7 @@ document.addEventListener('click', async (ev) => {
     case 'angekommen': modalZu(); abgeschickt(el.dataset.bild === '1', true); break;
     case 'nichtAngekommen': modalZu(); protokoll('teilen_nicht_angekommen', {}); break;
     case 'scannen': {
+      protokoll('einrichtung_qr_knopf', { grund: 'kein_schluessel' });
       const v = document.getElementById('kamera'); v.hidden = false;
       try { scanStopp = await kameraScan(v, '../vendor/jsQR.js', (txt) => { if (einrichtungLesen(txt)) { einrichten(txt); return true; } return false; }); }
       catch (e) { zeigeEinrichtung(e.message || 'Die Kamera geht gerade nicht. Füge den Link ein.'); }

@@ -1374,3 +1374,5 @@ body:has(.aufgabe-screen.bz-warm) { background: #FAF1DE; }
   .tw-seite .tw-mini > svg { width: 120px; height: 120px; align-self: center; }
   .tw-seite .tw-mini > .sz-matt:last-child { display: none; }
 }
+.einrichtung-text { font-size: 18px; line-height: 1.45; margin: 0 0 6px; }
+.schluessel-karte .btn, .sz-panel .btn.klein { margin-top: 8px; align-self: flex-start; }

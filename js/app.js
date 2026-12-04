@@ -42,7 +42,7 @@ import { allesNeuLaden } from './neuladen.js';
 import * as TW from './themenwahl.js';
 import * as TWU from './themenwahl-ui.js';
 
-export const APP_VERSION = '2.64.1';
+export const APP_VERSION = '2.65.0';
 // Messpunkte Ladezeit (21.11.): Start, Hochladen, Abschicken, Formelsammlung. Testgeräte laden keine Messung hoch.
 M.init({ app: 'mathe', version: APP_VERSION });
 
@@ -225,6 +225,10 @@ async function einrichten(d, quelle) {
       <p>Umstellen auf ${esc(d.name)}? Dann startet das Handy neu für ${esc(d.name)}. Von ${esc(S.einstellungen.name)} bleibt nichts auf dem Handy. Was schon gesichert ist, bleibt auf dem Server.</p>
       <div class="knopf-reihe"><button class="btn btn-haupt" data-act="einrichtenNameJa">Umstellen</button><button class="btn" data-act="modalZu">Abbrechen</button></div></div>`);
     einrichtenWartet = d;
+    return;
+  }
+  if (!d.name && !S.einstellungen.name && !S.upload.testgeraet) {
+    oeffneModal(`<div class="hinweis-text"><h2 class="modal-titel">Name fehlt</h2><p>In diesem Code steht kein Name. Bitte in der Eltern-App das Kind auswählen und den Code neu zeigen.</p><button class="btn btn-haupt" data-act="modalZu">OK</button></div>`);
     return;
   }
   oeffneModal(`<div class="hinweis-text"><h2 class="modal-titel">Einrichten …</h2><p>Die Verbindung wird geprüft.</p></div>`);
@@ -636,7 +640,7 @@ function schluesselStatus(e) {
 const schluesselKaputt = () => !!(S.upload.token && S.upload.schluesselKaputt && !S.upload.testgeraet);
 const SCHLUESSEL_KIND = 'Deine Übungen werden gerade nicht gesichert. Sag bitte Mama oder Papa Bescheid.';
 function schluesselKarte() {
-  return schluesselKaputt() ? `<section class="info-karte schluessel-karte"><b>${esc(SCHLUESSEL_KIND)}</b><div class="gedaempft">Deine Zeit und deine Punkte bleiben auf dem Handy.</div></section>` : '';
+  return schluesselKaputt() ? `<section class="info-karte schluessel-karte"><b>${esc(SCHLUESSEL_KIND)}</b><div class="gedaempft">Deine Zeit und deine Punkte bleiben auf dem Handy.</div>${qrKnopf('abgelaufen', 'btn klein')}</section>` : '';
 }
 async function standHochladen(erzwingen = false) {
   const u = S.upload;
@@ -860,13 +864,45 @@ async function syncenInnen(erzwingen) {
 
 // ============ Startbildschirm ============
 
+// Auftrag 78 (4.12.): Ohne Schlüssel keine Übung. Der Name kommt nur noch aus dem QR-Code. Testgeräte dürfen weiter ohne.
+const EINRICHTUNG_FEHLT = 'Die App ist noch nicht eingerichtet. Ohne Einrichtung werden deine Übungen nicht gespeichert und du bekommst keine Bildschirmzeit. Bitte Mama oder Papa, den QR-Code zu scannen.';
+const EINRICHTUNG_WO = 'Den QR-Code findest du in der Eltern-App unter Einstellungen → Kinder-Handy.';
+const eingerichtet = () => !!(S.upload.token || S.upload.testgeraet);
+// Ereignis einrichtung_fehlt einmal am Tag je Grund (kein_schluessel | abgelaufen)
+function einrichtungFehltMelden(grund) {
+  const tag = L.tagKey(new Date());
+  S.einrichtungGemeldet = S.einrichtungGemeldet || {};
+  if (S.einrichtungGemeldet[grund] === tag) return;
+  S.einrichtungGemeldet[grund] = tag;
+  protokoll(S, 'einrichtung_fehlt', { grund, ...(grund === 'abgelaufen' && S.upload.schluesselKaputt ? { status: S.upload.schluesselKaputt.status } : {}) });
+  sichern();
+}
+const qrKnopf = (grund, klasse = 'btn btn-haupt btn-gross') => `<button class="${klasse}" data-act="einrichtungQr" data-grund="${grund}">QR-Code scannen</button>`;
+function zeigeNichtEingerichtet() {
+  setzeAnsicht('anmeldung');
+  einrichtungFehltMelden('kein_schluessel');
+  $app.innerHTML = `
+  <div class="screen anmeldung">
+    <div class="anmeldung-logo" id="logo">${sechseck(88, '#DCEDED', '#1F6F75', '<text x="12" y="12.6" text-anchor="middle" dominant-baseline="central" font-family="Cinzel, serif" font-weight="700" font-size="6" fill="#0E4A4F">2048</text>')}</div>
+    <h1 class="mitte">Schrein der Zahlen</h1>
+    <section class="karte anmeldung-karte">
+      <p class="einrichtung-text"><b>${esc(EINRICHTUNG_FEHLT)}</b></p>
+      ${qrKnopf('kein_schluessel')}
+      <p class="gedaempft klein">${esc(EINRICHTUNG_WO)}</p>
+    </section>
+  </div>`;
+  langDruecken(document.getElementById('logo'), elternZugang);
+}
+
 function zeigeAnmeldung(fehler = '') {
+  if (!S.upload.testgeraet) return zeigeNichtEingerichtet();
   setzeAnsicht('anmeldung');
   $app.innerHTML = `
   <div class="screen anmeldung">
     <div class="anmeldung-logo">${sechseck(88, '#DCEDED', '#1F6F75', '<text x="12" y="12.6" text-anchor="middle" dominant-baseline="central" font-family="Cinzel, serif" font-weight="700" font-size="6" fill="#0E4A4F">2048</text>')}</div>
     <h1 class="mitte">Schrein der Zahlen</h1>
     <section class="karte anmeldung-karte">
+      <p class="gedaempft klein">Testgerät</p>
       <label class="feld-label gross" for="a-name">Wie heißt du?</label>
       <input id="a-name" class="name-feld" type="text" maxlength="20" autocomplete="off" autocapitalize="words" spellcheck="false" placeholder="Dein Vorname">
       <p class="gedaempft" id="a-fehler">${esc(fehler)}</p>
@@ -880,6 +916,7 @@ function zeigeAnmeldung(fehler = '') {
 }
 
 function anmelden() {
+  if (!S.upload.testgeraet) return zeigeNichtEingerichtet();
   const name = (document.getElementById('a-name').value || '').trim().replace(/\s+/g, ' ').slice(0, 20);
   if (name.length < 2) return zeigeAnmeldung('Bitte gib deinen Namen ein.');
   S.einstellungen.name = name;
@@ -1185,7 +1222,9 @@ function testLeisteHtml() {
 }
 
 function zeigeStart() {
+  if (!eingerichtet()) return zeigeNichtEingerichtet();
   if (!S.einstellungen.name) return zeigeAnmeldung();
+  if (schluesselKaputt()) einrichtungFehltMelden('abgelaufen');
   setzeAnsicht('start');
   if (neuLadenGeplant) { neuLadenWennRuhig(); return; }
   if (S.upload.standWartet) standAbgleich(true).catch(() => {});
@@ -1542,7 +1581,7 @@ function zeigeStartSternzeit({ bz, slot, serieAktiv }) {
     <div class="logo sz-logo-flaeche" id="logo">${szKopf()}</div>
     <p class="sz-gruss">Willkommen an Bord${nm ? `, <b>${nm}</b>` : ''}.</p>
     ${S.upload.testgeraet ? testLeisteHtml() : ''}
-    ${schluesselKaputt() ? `<div class="sz-panel orange"><b class="sz-pfirsich">${esc(SCHLUESSEL_KIND)}</b><div class="sz-matt">Deine Zeit und deine Punkte bleiben auf dem Handy.</div></div>` : ''}
+    ${schluesselKaputt() ? `<div class="sz-panel orange"><b class="sz-pfirsich">${esc(SCHLUESSEL_KIND)}</b><div class="sz-matt">Deine Zeit und deine Punkte bleiben auf dem Handy.</div>${qrKnopf('abgelaufen', 'btn klein')}</div>` : ''}
     ${gesperrt ? `<div class="sz-panel orange"><b class="sz-pfirsich">Für heute hast du dein Pensum erreicht.</b><div class="sz-matt">Logbuch, Archiv${spz ? ' und Spiele sind' : ' sind'} weiter offen.</div></div>
     <button class="sz-knopf" data-act="uebungszeit">Eltern fragen <small>▶</small></button>`
       : `<button class="sz-knopf sz-start-knopf" data-act="aufgaben">${S.wartet ? 'Weiter mit deiner Aufgabe' : 'Aufgaben machen'} <small>▶</small></button>`}
@@ -2037,7 +2076,7 @@ function twStart({ bz }) {
   if (z.planung.status === 'offen' && !z.planung.gezeigt && !S.upload.testgeraet) return TWU.planung(1);
   const extras = [
     S.upload.testgeraet ? testLeisteHtml() : '',
-    schluesselKaputt() ? `<div class="sz-panel orange"><b class="sz-pfirsich">${esc(SCHLUESSEL_KIND)}</b><div class="sz-matt">Deine Zeit bleibt auf dem Handy.</div></div>` : '',
+    schluesselKaputt() ? `<div class="sz-panel orange"><b class="sz-pfirsich">${esc(SCHLUESSEL_KIND)}</b><div class="sz-matt">Deine Zeit bleibt auf dem Handy.</div>${qrKnopf('abgelaufen', 'btn klein')}</div>` : '',
     bz && bz.stand > 0 ? `<div class="sz-panel blau sz-bz"><div><div class="sz-label">Bildschirmzeit gesammelt</div><div class="sz-wert">${BS.minText(bz.stand)}</div></div>${BS.kannAbschicken(bz, BZ()) ? '<button class="sz-knopf blau klein" data-act="bzSeite">Abschicken</button>' : `<span class="sz-matt klein">${abText(bz)}</span>`}</div>` : ''
   ].join('');
   $app.innerHTML = `<div class="screen sz-screen start tw-screen">${TWU.startHtml({ extras, gesperrt: uzGesperrt(), wartet: !!S.wartet, version: APP_VERSION })}
@@ -6621,6 +6660,7 @@ function klick(e) {
     }
     case 'export': exportieren(); break;
     case 'qrScannen': qrScannen(); break;
+    case 'einrichtungQr': protokoll(S, 'einrichtung_qr_knopf', { grund: el.dataset.grund || null }); sichern(); qrScannen(); break;
     case 'scanText': {
       const d = einrichtungLesen(document.getElementById('scan-text').value);
       if (!d || d.art !== 'kind') { const i = document.getElementById('scan-info'); if (i) i.textContent = 'Der Link ist nicht richtig. Bitte den ganzen Link aus der Eltern-App einfügen.'; break; }
