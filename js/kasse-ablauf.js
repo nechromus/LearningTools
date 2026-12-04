@@ -57,7 +57,7 @@ export function kasseAblauf(opt) {
       for (let versuch = 0; versuch < 4; versuch++) {
         const a = await lesen();
         const code = (k.res && k.res.code) || neuerCode();
-        const r = K.reservieren(a.inhalt, K.quellenStand(k, k.fremd), { res: k.res, code, app: opt.app, geraet: opt.geraet() });
+        const r = K.reservieren(a.inhalt, K.quellenStand(k, k.fremd), { res: k.res, code, app: opt.app, geraet: opt.geraet(), neu: neuerCode });
         if (r.schonGeteilt) { k.res = null; continue; }
         if (!r.datei) break;
         if (await U.dateiSchreibenWenn(u, pfadA(), JSON.stringify(r.datei, null, 1), a.sha, `Bildschirmzeit ${r.eintrag.code}`)) {
@@ -82,7 +82,7 @@ export function kasseAblauf(opt) {
     for (let versuch = 0; versuch < 4 && k.melden.length; versuch++) {
       const a = await U.dateiMitSha(u, pfadA());
       let d = a.inhalt;
-      for (const c of k.melden) { const neu = K.alsGeteilt(d, c); if (neu) d = neu; }
+      for (const c of k.melden) { const neu = K.alsGeteilt(d, c, undefined, opt.geraet()); if (neu) d = neu; }
       if (d === a.inhalt || await U.dateiSchreibenWenn(u, pfadA(), JSON.stringify(d, null, 1), a.sha, `Bildschirmzeit geteilt ${k.melden.join(', ')}`)) { k.melden = []; break; }
     }
     opt.sichern();

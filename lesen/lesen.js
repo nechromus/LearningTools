@@ -16,7 +16,7 @@ import * as KL from './karte-logik.js';
 import * as EN from './entscheidung.js';
 import { allesNeuLaden } from '../js/neuladen.js';
 
-export const LESE_VERSION = '0.16.1';
+export const LESE_VERSION = '0.16.2';
 // Messpunkte Ladezeit (21.11.): Start, Hochladen, Inhalt, Abschicken. Testgeräte laden keine Messung hoch.
 M.init({ app: 'lesen', version: LESE_VERSION });
 const KEY = 'archiv-v1', LOG_KEY = 'archiv-v1-log';

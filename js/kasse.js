@@ -21,6 +21,7 @@ const summen = (x) => ({ kum: zahl(x && x.kum), kumA: zahl(x && x.kumA), kumMs: 
 const kf = (x) => zahl(x && x.kumF);
 
 export const quelleId = (app, geraet) => `${app}-${geraet}`;
+export const geraetVon = (k) => (k && k.quelle && k.app && k.quelle.startsWith(k.app + '-') ? k.quelle.slice(k.app.length + 1) : null);
 export const quellPfad = (ordner, quelle) => `daten/${ordner}/${ORDNER}/${quelle}.json`;
 export const auszahlungsPfad = (ordner) => `daten/${ordner}/${ORDNER}/auszahlungen.json`;
 
@@ -110,9 +111,22 @@ export function jeApp(teile) {
 // Reservieren bzw. eine bestehende Reservierung ergänzen. datei = gelesene auszahlungen.json (oder null).
 // res = Reservierung dieses Geräts (oder null), code = Code für eine neue Reservierung.
 // Gibt { datei (neu zu schreiben, null = nichts zu schreiben), eintrag } zurück; eintrag null = nichts offen.
-export function reservieren(datei, quellen, { res, code, app, geraet, t = new Date().toISOString() }) {
+// Fix 4.12.: Ein Code kann in der Liste schon von einem anderen Gerät stehen (z. B. aus einem übernommenen Spielstand).
+// Deshalb gehört eine Reservierung zu Code UND Gerät, und neue Reservierungen bekommen immer einen freien Code.
+export function eigenerEintrag(liste, code, geraet) {
+  const l = (liste || []).filter(e => e.code === code);
+  if (!geraet) return l[0] || null;
+  return l.filter(e => !e.geraet || e.geraet === geraet).pop() || null;
+}
+export function freierCode(liste, wunsch, neu) {
+  const belegt = new Set((liste || []).map(e => e.code));
+  let c = wunsch;
+  for (let i = 0; (!c || belegt.has(c)) && neu && i < 50; i++) c = neu();
+  return c;
+}
+export function reservieren(datei, quellen, { res, code, app, geraet, neu, t = new Date().toISOString() }) {
   const d = auszahlungenVon(datei);
-  const vorhanden = res ? d.liste.find(e => e.code === res.code) : null;
+  const vorhanden = res ? eigenerEintrag(d.liste, res.code, geraet) : null;
   if (vorhanden && vorhanden.status === 'geteilt') return { datei: null, eintrag: { ...vorhanden }, schonGeteilt: true };
   const o = offen(quellen, d.bezahlt);
   if (vorhanden) {
@@ -126,10 +140,11 @@ export function reservieren(datei, quellen, { res, code, app, geraet, t = new Da
     const eintrag = eintragAus({ ...vorhanden, teile, t_neu: t });
     const bezahlt = { ...d.bezahlt };
     for (const [id, x] of Object.entries(o.teile)) bezahlt[id] = x.bis;
-    return { datei: { ...d, bezahlt, liste: d.liste.map(e => e.code === eintrag.code ? eintrag : e) }, eintrag };
+    return { datei: { ...d, bezahlt, liste: d.liste.map(e => e === vorhanden ? eintrag : e) }, eintrag };
   }
   if (o.sek <= 0) return { datei: null, eintrag: null };
-  const neuCode = res && res.code ? res.code : code; // Reservierung kam nie an: denselben Code nehmen
+  // Reservierung kam nie an: denselben Code nehmen, aber nur, wenn er in der Liste noch frei ist
+  const neuCode = freierCode(d.liste, res && res.code ? res.code : code, neu);
   const eintrag = eintragAus({ code: neuCode, t, app, geraet, status: 'reserviert', teile: o.teile });
   const bezahlt = { ...d.bezahlt };
   for (const [id, x] of Object.entries(o.teile)) bezahlt[id] = x.bis;
@@ -144,11 +159,11 @@ function eintragAus(e) {
 }
 
 // Nach dem Teilen: Status „geteilt“ eintragen (Eltern-App zählt nur geteilte als eingelöst)
-export function alsGeteilt(datei, code, t = new Date().toISOString()) {
+export function alsGeteilt(datei, code, t = new Date().toISOString(), geraet = null) {
   const d = auszahlungenVon(datei);
-  const e = d.liste.find(x => x.code === code);
+  const e = eigenerEintrag(d.liste, code, geraet);
   if (!e || e.status === 'geteilt') return null;
-  return { ...d, liste: d.liste.map(x => x.code === code ? { ...x, status: 'geteilt', geteilt: t } : x) };
+  return { ...d, liste: d.liste.map(x => x === e ? { ...x, status: 'geteilt', geteilt: t } : x) };
 }
 
 // Anzeige für das Kind: alles, was noch nicht geteilt ist (offen bei allen Quellen + eigene Reservierung).
@@ -172,6 +187,6 @@ export function serverStand(k, datei, fremdDateien) {
   for (const f of fremdDateien || []) if (f && f.quelle && f.quelle !== k.quelle) fremd[f.quelle] = { app: f.app, ...summen(f), heute: f.heute || null, geaendert: f.geaendert || null };
   k.fremd = fremd;
   // Eigene Reservierung: auf dem Server schon geteilt (z. B. von früher) → erledigt
-  if (k.res) { const e = d.liste.find(x => x.code === k.res.code); if (e && e.status === 'geteilt') k.res = null; else if (e) k.res = e; }
+  if (k.res) { const e = eigenerEintrag(d.liste, k.res.code, geraetVon(k)); if (e && e.status === 'geteilt') k.res = null; else if (e) k.res = e; }
   return k;
 }

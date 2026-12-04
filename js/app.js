@@ -42,7 +42,7 @@ import { allesNeuLaden } from './neuladen.js';
 import * as TW from './themenwahl.js';
 import * as TWU from './themenwahl-ui.js';
 
-export const APP_VERSION = '2.65.0';
+export const APP_VERSION = '2.65.1';
 // Messpunkte Ladezeit (21.11.): Start, Hochladen, Abschicken, Formelsammlung. Testgeräte laden keine Messung hoch.
 M.init({ app: 'mathe', version: APP_VERSION });
 
@@ -756,7 +756,7 @@ async function kasseReservieren() {
     for (let versuch = 0; versuch < 4; versuch++) {
       const a = await kasseLesen();
       const code = (k.res && k.res.code) || bzKonto().code || BS.neuerCode();
-      const r = K.reservieren(a.inhalt, K.quellenStand(k, k.fremd), { res: k.res, code, app: 'mathe', geraet: S.geraetId });
+      const r = K.reservieren(a.inhalt, K.quellenStand(k, k.fremd), { res: k.res, code, app: 'mathe', geraet: S.geraetId, neu: BS.neuerCode });
       if (r.schonGeteilt) { k.res = null; continue; }
       if (!r.datei) break; // nichts Neues zu buchen
       if (await U.dateiSchreibenWenn(u, kassePfadA(), JSON.stringify(r.datei, null, 1), a.sha, `Bildschirmzeit ${r.eintrag.code}`)) {
@@ -783,7 +783,7 @@ async function kasseMelden() {
   for (let versuch = 0; versuch < 4 && k.melden.length; versuch++) {
     const a = await U.dateiMitSha(u, kassePfadA());
     let d = a.inhalt;
-    for (const c of k.melden) { const neu = K.alsGeteilt(d, c); if (neu) d = neu; }
+    for (const c of k.melden) { const neu = K.alsGeteilt(d, c, undefined, S.geraetId); if (neu) d = neu; }
     if (d === a.inhalt || await U.dateiSchreibenWenn(u, kassePfadA(), JSON.stringify(d, null, 1), a.sha, `Bildschirmzeit geteilt ${k.melden.join(', ')}`)) { k.melden = []; break; }
   }
   sichern();
