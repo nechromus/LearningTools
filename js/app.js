@@ -42,7 +42,7 @@ import { allesNeuLaden } from './neuladen.js';
 import * as TW from './themenwahl.js';
 import * as TWU from './themenwahl-ui.js';
 
-export const APP_VERSION = '2.66.0';
+export const APP_VERSION = '2.66.1';
 // Messpunkte Ladezeit (21.11.): Start, Hochladen, Abschicken, Formelsammlung. Testgeräte laden keine Messung hoch.
 M.init({ app: 'mathe', version: APP_VERSION });
 
@@ -6316,7 +6316,8 @@ async function feedbackRueckmeldungHolen() {
       const eigene = [];
       for (const f of liste) {
         const t = await U.dateiLesen(u, `feedback/${f.name}`).catch(() => null);
-        if (t && t.von === ich && (t.status !== 'erledigt' || t.fuer_kind)) eigene.push(t.id);
+        // Tickets der Lese-App meldet die Lese-App selbst
+        if (t && t.von === ich && !String((t.kontext && t.kontext.app) || '').startsWith('Archiv') && (t.status !== 'erledigt' || t.fuer_kind)) eigene.push(t.id);
       }
       S.feedbackOffen = eigene;
     }

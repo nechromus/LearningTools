@@ -32,7 +32,7 @@ import * as EN from '../lesen/entscheidung.js';
 import { allesNeuLaden } from '../js/neuladen.js';
 import * as TWE from './themenwahl-eltern.js';
 
-export const ELTERN_VERSION = '1.82.1';
+export const ELTERN_VERSION = '1.83.0';
 const KEY = 'eltern-v1';
 const MIN_APP = '1.4.0'; // ab dieser Version übernimmt die Übungs-App Einstellungen aus der Ferne
 
@@ -1546,14 +1546,27 @@ async function ticketsPruefen() {
 }
 const ticketsNeu = () => (T.liste || []).filter(t => t.status === 'neu');
 const ticketsGesehen = () => { try { return localStorage.getItem('tickets-gesehen') || ''; } catch (e) { return ''; } };
+// Erledigte Tickets mit Antwort (Wunsch Vater 5.12.): Hinweis, bis das Ticket geöffnet wurde (je Eltern-Gerät)
+const erledigtAm = (t) => ((t.verlauf || []).filter(v => v.status === 'erledigt').pop() || {}).zeit || '';
+const ticketsGelesen = () => { try { return JSON.parse(localStorage.getItem('tickets-antwort-gelesen') || '{}'); } catch (e) { return {}; } };
+function ticketGelesen(id) { const g = ticketsGelesen(); g[id] = true; try { localStorage.setItem('tickets-antwort-gelesen', JSON.stringify(g)); } catch (e) { /* egal */ } }
+function ticketsErledigtNeu() {
+  // erst ab dem ersten Start dieser Version zählen, ältere Antworten nicht noch einmal melden
+  let ab = ''; try { ab = localStorage.getItem('tickets-antwort-ab') || ''; if (!ab) { ab = new Date().toISOString(); localStorage.setItem('tickets-antwort-ab', ab); } } catch (e) { return []; }
+  const g = ticketsGelesen();
+  return (T.liste || []).filter(t => t.status === 'erledigt' && t.antwort && !g[t.id] && erledigtAm(t) > ab);
+}
 function ticketHinweis() {
   if (C.nur) return '';
+  const erl = ticketsErledigtNeu();
+  const erlHtml = erl.length ? `<a class="karte ticket-hinweis" href="#ticket/${encodeURIComponent(erl[0].id)}"><span class="ticket-hinweis-symbol" aria-hidden="true">${svg('tickets', 22)}</span>
+    <span><b>${erl.length === 1 ? 'Ein Ticket ist erledigt' : `${erl.length} Tickets sind erledigt`}</b><span class="klein gedaempft block">${esc(String(erl[0].text || '').slice(0, 80))}${erl.length > 1 ? ' …' : ''}</span></span><span class="ticket-hinweis-los">Antwort ›</span></a>` : '';
   const neu = ticketsNeu().filter(t => (t.erstellt || '') > ticketsGesehen());
-  if (!neu.length) return '';
+  if (!neu.length) return erlHtml;
   const wer = {};
   neu.forEach(t => { const n = t.von ? t.von.charAt(0).toUpperCase() + t.von.slice(1) : '?'; wer[n] = (wer[n] || 0) + 1; });
   return `<a class="karte ticket-hinweis" href="#tickets"><span class="ticket-hinweis-symbol" aria-hidden="true">${svg('tickets', 22)}</span>
-    <span><b>${neu.length === 1 ? 'Ein neues Feedback-Ticket' : `${neu.length} neue Feedback-Tickets`}</b><span class="klein gedaempft block">von ${Object.entries(wer).map(([n, z]) => z > 1 ? `${esc(n)} (${z})` : esc(n)).join(', ')}</span></span><span class="ticket-hinweis-los">Ansehen ›</span></a>`;
+    <span><b>${neu.length === 1 ? 'Ein neues Feedback-Ticket' : `${neu.length} neue Feedback-Tickets`}</b><span class="klein gedaempft block">von ${Object.entries(wer).map(([n, z]) => z > 1 ? `${esc(n)} (${z})` : esc(n)).join(', ')}</span></span><span class="ticket-hinweis-los">Ansehen ›</span></a>` + erlHtml;
 }
 function ticketBildLaden(name) {
   if (T.bilder[name] !== undefined) return;
@@ -1582,6 +1595,7 @@ function ticketsSeite() {
   </div>`;
 }
 function ticketSeite(id) {
+  { const t0 = (T.liste || []).find(x => x.id === id); if (t0 && t0.status === 'erledigt') ticketGelesen(id); }
   if (!T.liste && !T.laedt) setTimeout(ticketsLaden, 0);
   const t = (T.liste || []).find(x => x.id === id);
   if (!t) return `<div class="seite schmal-inhalt"><a href="#tickets" class="zurueck">‹ Tickets</a><p class="gedaempft">${T.laedt ? 'Lädt …' : 'Ticket nicht gefunden.'}</p></div>`;
@@ -1608,6 +1622,7 @@ function ticketSeite(id) {
     <h2 class="abschnitt">Stand der App</h2>
     <section class="karte liste-karte">
       ${zeile('Version', k.app)}${zeile('Ansicht', k.ansicht)}${zeile('Gestaltung', k.gestaltung)}${zeile('Kind', k.kind)}${zeile('Übungs-App des Kindes', k.kindApp)}
+      ${zeile('Lesekarte', k.karte ? [k.karte.text, k.karte.frage, k.karte.phase && `Schritt ${k.karte.phase}`].filter(Boolean).join(' · ') : null)}
       ${zeile('Pakete', (k.pakete || []).map(p => `${p.id} ${p.anteil} %${p.etappe != null ? ' E' + p.etappe : ''}${p.start ? ' (wartet)' : ''}`).join(' · '))}
       ${zeile('Gezielt testen', k.testFokus ? `${k.testFokus.thema} · Stufe ${k.testFokus.stufe}` : '')}
       ${a ? zeile('Aufgabe', `${a.id} (${a.thema}, ${a.typ})`) + zeile('Stand', `Teil ${a.idx + 1}, ${a.phase}${a.uf ? ', Umformen: ' + a.uf.phase + ', Stufe ' + a.uf.stufe : ''}${a.fertig ? ', fertig' : ''}`) + zeile('Meldung', a.meldung) : ''}

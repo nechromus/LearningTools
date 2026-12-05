@@ -15,8 +15,9 @@ import * as LL from './lesen-logik.js';
 import * as KL from './karte-logik.js';
 import * as EN from './entscheidung.js';
 import { allesNeuLaden } from '../js/neuladen.js';
+import * as FB from '../js/feedback.js';
 
-export const LESE_VERSION = '0.16.2';
+export const LESE_VERSION = '0.17.0';
 // Messpunkte Ladezeit (21.11.): Start, Hochladen, Inhalt, Abschicken. Testgeräte laden keine Messung hoch.
 M.init({ app: 'lesen', version: LESE_VERSION });
 const KEY = 'archiv-v1', LOG_KEY = 'archiv-v1-log';
@@ -33,7 +34,7 @@ function laden() {
   try { log = JSON.parse(localStorage.getItem(LOG_KEY) || '[]'); } catch (e) { log = []; }
   return {
     name: s.name || '', geraetId: s.geraetId || neueId(), upload: { tage: {}, ...(s.upload || {}) },
-    einst: s.einst || null, kasse: s.kasse || null, tag: s.tag || null, pin: s.pin || null, lese: s.lese || null, einrichtungGemeldet: s.einrichtungGemeldet || null, entscheid: s.entscheid || {}, entscheidTest: s.entscheidTest || {}, laufend: s.laufend || null, inhaltGemeldet: s.inhaltGemeldet || null, log: Array.isArray(log) ? log : []
+    einst: s.einst || null, kasse: s.kasse || null, tag: s.tag || null, pin: s.pin || null, lese: s.lese || null, einrichtungGemeldet: s.einrichtungGemeldet || null, feedbackOffen: Array.isArray(s.feedbackOffen) ? s.feedbackOffen : null, feedbackNeu: s.feedbackNeu || [], entscheid: s.entscheid || {}, entscheidTest: s.entscheidTest || {}, laufend: s.laufend || null, inhaltGemeldet: s.inhaltGemeldet || null, log: Array.isArray(log) ? log : []
   };
 }
 const S = laden();
@@ -117,13 +118,126 @@ async function syncenInnen(erzwingen) {
     }
     S.upload.fehler = null;
     logKuerzen();
+    feedbackRueckmeldungHolen().catch(() => {});
   } catch (e) {
     S.upload.fehler = e.message || 'Fehler';
   } finally {
     syncLaeuft = false;
     sichern();
     if (ansicht === 'start') zeigeStart(false);
+    feedbackKnopf();
   }
+}
+
+// ---------- Feedback (Wunsch Vater 5.12.): wie in der Übungs-App, Tickets in feedback/ im Daten-Repo ----------
+// Knopf am rechten Rand auf Testgeräten immer, sonst mit dem Schalter „Feedback-Knopf“ (werte.feedback) des Kindes.
+const feedbackMoeglich = () => !!(S.upload && S.upload.repo && S.upload.token && (S.upload.testgeraet || W().feedback === true));
+let FBE = null;
+function feedbackKnopf() {
+  let k = document.querySelector('.fb-knopf');
+  if (!feedbackMoeglich()) { if (k) k.remove(); return; }
+  if (!k) {
+    k = document.createElement('button');
+    k.className = 'fb-knopf'; k.dataset.act = 'feedback'; k.setAttribute('aria-label', 'Feedback geben');
+    k.innerHTML = '<svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M8 9h8M8 12h5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
+    document.body.appendChild(k);
+  }
+}
+function feedbackKontext() {
+  const t = A && INH && INH.texte[A.text];
+  return {
+    app: `Archiv der Welten ${LESE_VERSION}`, version: LESE_VERSION, zeit: new Date().toISOString(), ansicht,
+    nutzer: S.name || null, ordner: S.name ? ordner() : null, testgeraet: !!S.upload.testgeraet, testAls: S.upload.testAls || null,
+    inhalt: (INH && INH.stand) || null,
+    karte: A ? { nr: A.nr, story: A.story, text: A.text, tv: t ? t.v ?? null : null, frage: A.frage, phase: A.phase, versuch: A.versuch, geruest: A.geruest, ...(A.e ? { entscheidung: A.e.schluessel, wahl: A.e.wahl } : {}), ...(A.anders ? { anders: A.anders } : {}) } : null,
+    kanal: ansicht === 'kanal' ? ansichtKanal : null,
+    geraet: { ua: navigator.userAgent, breite: window.innerWidth, hoehe: window.innerHeight, dpr: window.devicePixelRatio || 1,
+      homeBildschirm: !!(window.navigator.standalone || (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches)) },
+    log: JSON.parse(JSON.stringify(S.log.slice(-40)))
+  };
+}
+async function feedbackStart() {
+  if (!feedbackMoeglich() || (FBE && FBE.sendet)) return;
+  const k = document.querySelector('.fb-knopf');
+  if (k) k.classList.add('laedt');
+  const kontext = feedbackKontext();
+  const bild = await FB.appBild();
+  if (k) k.classList.remove('laedt');
+  FBE = { bild, foto: null, kontext, sendet: false, text: '' };
+  feedbackZeigen();
+}
+function feedbackZeigen(fehler = '') {
+  const e = FBE;
+  modal(`<div class="hinweis-text fb-box"><h2 class="modal-titel">Feedback</h2>
+    ${e.bild ? `<img class="fb-bild" src="data:image/jpeg;base64,${e.bild}" alt="Bild der App">` : '<p class="gedaempft klein">Das Bild der App hat nicht geklappt. Du kannst ein eigenes Foto anhängen.</p>'}
+    <label class="fb-label" for="fb-text">Was ist dir aufgefallen?</label>
+    <textarea id="fb-text" class="fb-text" rows="4" maxlength="4000" placeholder="Zum Beispiel: Die Antwort passt nicht zum Text.">${esc(e.text || '')}</textarea>
+    <label class="btn btn-klein fb-foto-knopf">${e.foto ? '✓ Foto angehängt · ändern' : '+ Eigenes Foto anhängen'}<input type="file" id="fb-foto" accept="image/*" hidden></label>
+    ${fehler ? `<p class="meldung">${esc(fehler)}</p>` : ''}
+    <p class="gedaempft klein">Mit dem Text gehen das Bild und der Stand der App mit (Folge, Frage, Version, Gerät).</p>
+    <div class="fb-knoepfe"><button class="btn" data-act="modalZu">Abbrechen</button><button class="btn btn-haupt" data-act="feedbackSenden"${e.sendet ? ' disabled' : ''}>${e.sendet ? 'Wird gesendet …' : 'Senden'}</button></div>
+  </div>`);
+  const f = document.getElementById('fb-foto');
+  if (f) f.onchange = async () => {
+    if (!FBE || !f.files || !f.files[0]) return;
+    FBE.text = (document.getElementById('fb-text') || {}).value || FBE.text;
+    FBE.foto = await FB.fotoVerkleinern(f.files[0]);
+    feedbackZeigen(FBE.foto ? '' : 'Das Foto konnte nicht gelesen werden.');
+  };
+}
+async function feedbackSenden() {
+  if (!FBE || FBE.sendet) return;
+  FBE.text = ((document.getElementById('fb-text') || {}).value || '').trim();
+  if (!FBE.text) return feedbackZeigen('Schreib kurz, was dir aufgefallen ist.');
+  FBE.sendet = true; feedbackZeigen();
+  try {
+    const id = await FB.senden({ repo: S.upload.repo, token: S.upload.token }, { text: FBE.text, bild: FBE.bild, foto: FBE.foto, kontext: FBE.kontext, von: S.name ? ordner() : 'unbekannt' });
+    protokoll('feedback', { id });
+    S.feedbackOffen = [...(S.feedbackOffen || []), id];
+    sichern();
+    FBE = null;
+    modal(`<div class="hinweis-text"><h2 class="modal-titel">Danke!</h2><p>Dein Feedback ist angekommen.</p><button class="btn btn-haupt" data-act="modalZu">Schließen</button></div>`);
+  } catch (err) {
+    FBE.sendet = false;
+    feedbackZeigen(`Senden hat nicht geklappt: ${err.message || 'Fehler'}. Versuch es gleich noch einmal.`);
+  }
+}
+// Ist ein eigenes Ticket erledigt, zeigt der Start einmal, was gefunden oder geändert wurde (fuer_kind)
+let rueckZuletzt = 0;
+async function feedbackRueckmeldungHolen() {
+  const u = S.upload;
+  if (test() || !u.token || !u.repo || !S.name || Date.now() - rueckZuletzt < 10 * 60 * 1000) return;
+  rueckZuletzt = Date.now();
+  const ich = ordner();
+  if (!Array.isArray(S.feedbackOffen)) {
+    // Beim ersten Mal: offene eigene Tickets der Lese-App suchen (erledigte von früher nicht noch einmal melden)
+    const liste = (await U.ordnerLesen(u, 'feedback')).filter(f => f.type === 'file' && /\.json$/.test(f.name));
+    const eigene = [];
+    for (const f of liste) {
+      const t = await U.dateiLesen(u, `feedback/${f.name}`).catch(() => null);
+      if (t && t.von === ich && String((t.kontext && t.kontext.app) || '').startsWith('Archiv') && t.status !== 'erledigt') eigene.push(t.id);
+    }
+    S.feedbackOffen = eigene;
+  }
+  for (const id of S.feedbackOffen.slice()) {
+    const t = await U.dateiLesen(u, `feedback/${id}.json`).catch(() => null);
+    if (t && t.status === 'erledigt') {
+      S.feedbackNeu = [...(S.feedbackNeu || []), { id, text: String(t.text || '').slice(0, 300), fuerKind: String(t.fuer_kind || '').slice(0, 500) }];
+      S.feedbackOffen = S.feedbackOffen.filter(x => x !== id);
+      protokoll('feedback_erledigt_gemeldet', { id });
+    }
+  }
+  sichern();
+  if (ansicht === 'start') feedbackRueckmeldungZeigen();
+}
+function feedbackRueckmeldungZeigen() {
+  const neu = S.feedbackNeu || [];
+  const m = document.getElementById('modal');
+  if (!neu.length || (m && m.classList.contains('offen'))) return;
+  S.feedbackNeu = []; sichern();
+  modal(`<div class="hinweis-text"><h2 class="modal-titel">${neu.length > 1 ? 'Deine Meldungen sind erledigt' : 'Deine Meldung ist erledigt'}</h2>
+    ${neu.map(x => `<p class="gedaempft">Du hattest geschrieben: „${esc(x.text)}“</p><p>${esc(x.fuerKind || 'Wir haben uns das angesehen und es im Archiv geändert.')}</p>`).join('')}
+    <p>Danke fürs Melden!</p><button class="btn btn-haupt" data-act="modalZu">Super</button></div>`);
 }
 
 // ---------- Bildschirme ----------
@@ -1279,6 +1393,8 @@ document.addEventListener('click', async (ev) => {
     }
     case 'pinPruefen': if (document.getElementById('pin').value === S.pin) { modalZu(); zeigeEltern(); } else document.getElementById('pin-fehler').textContent = 'Der PIN stimmt nicht.'; break;
     case 'modalZu': modalZu(); break;
+    case 'feedback': feedbackStart(); break;
+    case 'feedbackSenden': feedbackSenden(); break;
     case 'testAn': {
       const an = el.checked;
       S.upload.testgeraet = an; if (!an) S.upload.testAls = null;
@@ -1323,4 +1439,5 @@ if (einrichtungLesen(location.hash) && imHandyBrowser()) {
   modal(`<div class="hinweis-text"><h2 class="modal-titel">Erst auf den Home-Bildschirm</h2>${ERST_HOME}<button class="knopf" data-act="modalZu">OK</button></div>`);
 } else if (einrichtungLesen(location.hash)) einrichten(location.hash);
 else { zeigeStart(); versionPruefen(); if (INH || !offen() || !inhaltLaedt) M.sichtbar(); else inhaltLaedt.then(() => M.sichtbar(), () => M.sichtbar()); }
+feedbackKnopf();
 setInterval(() => { if (!document.hidden) syncen(); }, 10 * 60 * 1000);
