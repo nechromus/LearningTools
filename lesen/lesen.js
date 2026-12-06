@@ -17,7 +17,7 @@ import * as EN from './entscheidung.js';
 import { allesNeuLaden } from '../js/neuladen.js';
 import * as FB from '../js/feedback.js';
 
-export const LESE_VERSION = '0.17.1';
+export const LESE_VERSION = '0.17.2';
 // Messpunkte Ladezeit (21.11.): Start, Hochladen, Inhalt, Abschicken. Testgeräte laden keine Messung hoch.
 M.init({ app: 'lesen', version: LESE_VERSION });
 const KEY = 'archiv-v1', LOG_KEY = 'archiv-v1-log';
@@ -94,6 +94,7 @@ async function einstellungenHolen() {
   sichern();
   return neu;
 }
+let netzVersuche = 0;
 async function syncen(erzwingen = false) {
   if (!bereit() || syncLaeuft) return;
   M.lauf('hochladen');
@@ -117,10 +118,14 @@ async function syncenInnen(erzwingen) {
       S.upload.tage[tag] = tage[tag].length;
     }
     S.upload.fehler = null;
+    netzVersuche = 0;
     logKuerzen();
     feedbackRueckmeldungHolen().catch(() => {});
   } catch (e) {
-    S.upload.fehler = e.message || 'Fehler';
+    // 6.12.: Keine Verbindung (z. B. gleich nach dem Öffnen, Netz noch nicht da): bald noch einmal versuchen,
+    // der Hinweis „Übertragung klappt gerade nicht“ erst, wenn es auch danach nicht geht
+    if (e && e.status === 0 && netzVersuche < 3) { netzVersuche++; setTimeout(() => syncen(true), 15000); }
+    else S.upload.fehler = e.message || 'Fehler';
   } finally {
     syncLaeuft = false;
     sichern();
@@ -1417,7 +1422,7 @@ document.addEventListener('visibilitychange', () => {
   const karteLaeuft = ansicht === 'karte' && A && A.phase !== 'fertig';
   if (document.hidden && karteLaeuft) { A.wegSeit = Date.now(); if (S.laufend) { S.laufend.hintergrund = true; S.laufend.zuletzt = Date.now(); sichern(); } }
   if (!document.hidden && A && A.wegSeit) { if (karteLaeuft) { protokoll('lese_hintergrund', { karte: A.nr, ms: Date.now() - A.wegSeit }); if (S.laufend) S.laufend.hintergrund = false; laufendMerken(); } A.wegSeit = null; }
-  if (!document.hidden) { if (ansicht === 'start') zeigeStart(); versionPruefen(); }
+  if (!document.hidden) { if (ansicht === 'start') zeigeStart(); versionPruefen(); if (S.upload && S.upload.fehler && !test()) syncen(true); }
 });
 
 // Neue Version: auf dem Startbildschirm neu laden
