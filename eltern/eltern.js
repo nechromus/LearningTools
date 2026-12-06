@@ -32,7 +32,7 @@ import * as EN from '../lesen/entscheidung.js';
 import { allesNeuLaden } from '../js/neuladen.js';
 import * as TWE from './themenwahl-eltern.js';
 
-export const ELTERN_VERSION = '1.83.0';
+export const ELTERN_VERSION = '1.84.0';
 const KEY = 'eltern-v1';
 const MIN_APP = '1.4.0'; // ab dieser Version übernimmt die Übungs-App Einstellungen aus der Ferne
 
@@ -2747,7 +2747,7 @@ function splitterSeite() {
 // Welches Thema die Häufigkeit eines Baukastens steuert. Geschichten hängen an einem anderen Baukasten-Thema.
 const GEN_THEMA = {
   'minus-plus': 'minus-zahlen', 'reihenfolge': 'reihenfolge', 'potenz': 'potenzen', 'einmaleins': 'einmaleins', 'mal10': 'mal-10',
-  'prozent': 'prozent', 'baukasten': 'prozent-baukasten', 'prozent-formel': 'prozent-formel', 'runden': 'runden', 'bruch-bild': 'bruch-bild', 'kugel': 'kugel', 'zylinder': 'zylinder', 'kegel': 'kegel', 'pyramide': 'pyramide', 'kreisdiagramm': 'kreisdiagramm', 'quader': 'quader', 'zusammengesetzt': 'zusammengesetzt', 'daten': 'daten', 'saeulen': 'diagramm', 'kosinus': 'kosinus', 'parabel': 'quadr-funktionen', 'qgleichung': 'quadr-gleichungen'
+  'prozent': 'prozent', 'baukasten': 'prozent-baukasten', 'prozent-formel': 'prozent-formel', 'runden': 'runden', 'bruch-bild': 'bruch-bild', 'kugel': 'kugel', 'zylinder': 'zylinder', 'kegel': 'kegel', 'pyramide': 'pyramide', 'kreisdiagramm': 'kreisdiagramm', 'quader': 'quader', 'zusammengesetzt': 'zusammengesetzt', 'daten': 'daten', 'saeulen': 'diagramm', 'kosinus': 'kosinus', 'parabel': 'quadr-funktionen', 'qgleichung': 'quadr-gleichungen', 'einheit': 'einheiten', 'zeit': 'zeit'
 };
 const GEN_WIE = { 'geld-geschichte': ['minus-zahlen'], 'rabatt-geschichte': ['rabatt', 'neuer-preis'] };
 
@@ -2765,6 +2765,11 @@ const FREIGABE_TEXTE = { minusminus: ['Doppeltes Minus und Minus in Klammern', '
   prozent_g: ['Prozent mit Formel: G gesucht', 'Etwa jede 3. Aufgabe „Prozent mit Formel“ (mit p zusammen): 1 % = W : p, dann G = 1 % · 100. Danach die Kontrolle W/p = G/100.'],
   kosinus: ['Kosinus im rechtwinkligen Dreieck', 'Stufe 1: Hypotenuse und Ankathete finden, cos α als Bruch; dazu Rechner-Aufgaben (cos 35° =, cos α = … → α). Stufe 2: Winkel aus Ankathete und Hypotenuse. Rechner mit cos und cos⁻¹ (in Grad).'],
   kosinus_2: ['Kosinus, Stufe 3', 'Alle drei Seiten gegeben (die Gegenkathete lenkt ab) und Sachaufgaben: Rampe, Leiter, Dachschräge. Gilt erst, wenn auch „Kosinus“ frei ist.'],
+  einheiten: ['Einheiten (Treppe)', 'Länge, Gewicht, Geld umrechnen wie auf dem Bogen: große Einheit links, klein rechts, nach rechts mal, nach links durch. Stufe 1: ganze Zahlen, eine Stufe. Steht die Art im Wochenplan unter „gesperrt“, wird sie ab diesem Tag frei.'],
+  einheiten_2: ['Einheiten, Stufe 2', 'Mit Komma oder zwei Stufen weit (1,5 m = 150 cm, 75 cm = 0,75 m, 4,20 € = 420 ct) und kurze Alltagsaufgaben. Gilt erst, wenn auch „Einheiten“ frei ist.'],
+  einheiten_3: ['Einheiten, Stufe 3', '„Welche Einheit passt?“ und „Ordne von klein nach groß“. Gilt erst, wenn auch „Einheiten“ frei ist.'],
+  zeit: ['Zeit umrechnen', 'Tag ·24 h ·60 min ·60 s. Stufe 1: h ↔ min, h und min, Tag, s. Stufe 2: ½ h, ¼ h, „Stimmt das?“, „Welche Einheit passt?“. Steht die Art im Wochenplan unter „gesperrt“, wird sie ab diesem Tag frei.'],
+  zeitspanne: ['Zeitspanne und Endzeit', 'Stufe 3 von „Zeit“: Von 9:35 bis 12:10 am Zeitstrahl (bis zur vollen Stunde, volle Stunden, Rest) und „Start 14:20, dauert 45 min. Ende?“. Gilt erst, wenn auch „Zeit“ frei ist.'],
   zusammengesetzt: ['Quader mit ausgeschnittenem Kegel', 'Zusammengesetzter Körper: Quader, oben ein Kegel ausgeschnitten. Zerlegen, V_Quader, V_Kegel, abziehen, runden. Steht die Art im Wochenplan unter „gesperrt“, wird sie ab diesem Tag frei.'] };
 // Befristete Hilfen (Auftrag 41): gelten bis einschließlich Datum, ohne Datum aus
 const HILFEN_TEXTE = { malzeichen_hilfe: ['Formel mit Malzeichen', 'Unter einer angehefteten Formel aus der Formelsammlung steht klein „mit Malzeichen: …“.'],

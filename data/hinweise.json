@@ -1,5 +1,5 @@
 {
-  "info": "Hinweise (Sheikah-Zeichen). Kopie von app-uebergabe/02-hinweise.json aus dem Claude-Projekt. Reihenfolge ist fest. Neue Hinweise nur hinten anfügen. Stand 17.10.2026 (Hinweise 12, 13 und 14 neu). Stand 18.10.2026: Hinweise 15 (Zylinder) und 16 (Bruch von einer Zahl) aus dem Woche-5-Chat. Aussehen in der App wie die Karten aus 07-hinweiskarten.html (js/hinweiskarten.js). Hinweise 17 (Kegel) und 18 (Pyramide) aus dem Aufgaben-Chat. 22.10.2026: Hinweis 22 Dichte. Stand 15.11.2026: Hinweis 24 (Daten) aus Auftrag 54. Stand 21.11.2026: Hinweise 26 (Sinus) und 27 (Tangens) aus Auftrag 69.",
+  "info": "Hinweise (Sheikah-Zeichen). Kopie von app-uebergabe/02-hinweise.json aus dem Claude-Projekt. Reihenfolge ist fest. Neue Hinweise nur hinten anfügen. Stand 17.10.2026 (Hinweise 12, 13 und 14 neu). Stand 18.10.2026: Hinweise 15 (Zylinder) und 16 (Bruch von einer Zahl) aus dem Woche-5-Chat. Aussehen in der App wie die Karten aus 07-hinweiskarten.html (js/hinweiskarten.js). Hinweise 17 (Kegel) und 18 (Pyramide) aus dem Aufgaben-Chat. 22.10.2026: Hinweis 22 Dichte. Stand 6.12.2026: Hinweise 31 (Einheiten) und 32 (Zeit) aus Auftrag 80. Stand 15.11.2026: Hinweis 24 (Daten) aus Auftrag 54. Stand 21.11.2026: Hinweise 26 (Sinus) und 27 (Tangens) aus Auftrag 69.",
   "icon_form": {
     "beschreibung": "Sechseck, viewBox 0 0 24 24, Füllung = farbe_hell, Rand = farbe (1.6 px), Symbol mittig in farbe_text, Schrift Atkinson Hyperlegible fett",
     "polygon": "12,1.5 21.5,7 21.5,17 12,22.5 2.5,17 2.5,7"
@@ -591,6 +591,39 @@
         "Lösungsmenge angeben: L = {x₁; x₂}, ohne Lösung L = { }"
       ],
       "beispiel": "x² − 2x − 8 = 0: p = −2, q = −8, D = 1 + 8 = 9 → x₁,₂ = 1 ± 3 → L = {−2; 4}",
+      "fach": "mathe"
+    },
+    {
+      "nr": 31,
+      "id": "einheiten",
+      "titel": "Einheiten umrechnen",
+      "symbol": "cm",
+      "farbe": "#0E7490",
+      "farbe_hell": "#CFFAFE",
+      "farbe_text": "#164E63",
+      "regeln": [
+        "Nach rechts → mal. Nach links → durch.",
+        "Große Einheit links, kleine rechts.",
+        "Mal 10, 100, 1000: Das Komma rutscht nach rechts. Durch: nach links.",
+        "Bei Euro immer 2 Stellen: 3,50 €"
+      ],
+      "beispiel": "3 m = 3 · 100 = 300 cm. 250 cm = 250 : 100 = 2,5 m. 1500 g = 1,5 kg",
+      "fach": "mathe"
+    },
+    {
+      "nr": 32,
+      "id": "zeit",
+      "titel": "Zeit",
+      "symbol": "60",
+      "farbe": "#BE123C",
+      "farbe_hell": "#FFE4E6",
+      "farbe_text": "#881337",
+      "regeln": [
+        "Achtung: mit 60 rechnen, nicht mit 100.",
+        "1 h = 60 min. 1 h 30 min = 90 min. ½ h = 30 min, ¼ h = 15 min",
+        "Wie lange dauert es? Sprünge am Zeitstrahl: bis zur vollen Stunde, volle Stunden, Rest."
+      ],
+      "beispiel": "8:40 → 11:25: 20 min + 2 h + 25 min = 2 h 45 min",
       "fach": "mathe"
     }
   ]

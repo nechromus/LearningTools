@@ -50,6 +50,8 @@ export function bildSvg(bild, klein = false) {
   if (!bild) return '';
   const f = bild.form;
   if (f === 'dreieck') return dreieckSvg(bild);
+  if (f === 'treppe') return treppeSvg(bild);
+  if (f === 'zeitstrahl') return zeitstrahlSvg(bild);
   if (f === 'streifen') {
     const n = bild.teile, w = klein ? 150 : 300, h = klein ? 30 : 48, tw = (w - 4) / n;
     let s = '';
@@ -536,4 +538,54 @@ export function parabelSvg(b) {
   for (let x = -R; x <= R + 1e-9; x += 0.05) { const y = b.a * (x - b.d) ** 2 + b.e; if (y >= -R - 0.5 && y <= R + 0.5) pts.push(`${X(x).toFixed(1)},${Y(Math.max(-R - 0.5, Math.min(R + 0.5, y))).toFixed(1)}`); else if (pts.length && pts[pts.length - 1] !== '|') pts.push('|'); }
   const linien = pts.join(' ').split('|').map(s => s.trim()).filter(s => s.split(' ').length > 1).map(s => `<polyline points="${s}" fill="none" stroke="#B45309" stroke-width="3" stroke-linecap="round"/>`).join('');
   return `<svg viewBox="0 0 ${w} ${w}" width="100%" style="max-width:320px" role="img" aria-label="Parabel im Koordinatensystem"><defs><clipPath id="pb-clip"><rect x="${X(-R)}" y="${Y(R)}" width="${2 * R * px}" height="${2 * R * px}"/></clipPath></defs>${raster}${achsen}<g clip-path="url(#pb-clip)">${linien}</g>${b.scheitel ? `<circle cx="${X(b.d)}" cy="${Y(b.e)}" r="4" fill="#B45309"/>` : ''}</svg>`;
+}
+
+// ---------- Einheiten-Treppe und Zeitstrahl (Auftrag 80, wie Bogen W12) ----------
+// Große Einheit links, kleine rechts. Oben „· f“ (nach rechts, mal), unten „: f“ (nach links, durch).
+const TREPPE = {
+  laenge: { e: ['km', 'm', 'cm', 'mm'], f: [1000, 100, 10] },
+  gewicht: { e: ['t', 'kg', 'g'], f: [1000, 1000] },
+  geld: { e: ['€', 'ct'], f: [100] },
+  zeit: { e: ['Tag', 'h', 'min', 's'], f: [24, 60, 60] }
+};
+export function treppeSvg(bild) {
+  const T = TREPPE[bild.art] || TREPPE.laenge, n = T.e.length;
+  const bw = 64, gap = n === 2 ? 90 : 34, bh = 34, W = n * bw + (n - 1) * gap + 8, H = 112, y = 39;
+  const TEAL = '#1F6F75', ROT = '#B4532A', SCHR = 'font-family="Atkinson Hyperlegible, sans-serif"';
+  const iV = T.e.indexOf(bild.von), iN = T.e.indexOf(bild.nach);
+  let s = '<defs><marker id="tp-a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="' + TEAL + '"/></marker><marker id="tp-b" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="' + ROT + '"/></marker></defs>';
+  const x = (i) => 4 + i * (bw + gap);
+  for (let i = 0; i < n - 1; i++) {
+    const x1 = x(i) + bw - 8, x2 = x(i + 1) + 8, xm = (x1 + x2) / 2;
+    const aktiv = iV >= 0 && iN >= 0 && i >= Math.min(iV, iN) && i < Math.max(iV, iN);
+    const runter = iN > iV, obenAn = !aktiv || runter, untenAn = !aktiv || !runter;
+    s += `<path d="M${x1},${y - 3} Q${xm},${y - 26} ${x2},${y - 3}" fill="none" stroke="${TEAL}" stroke-width="${aktiv && runter ? 3 : 1.6}" opacity="${obenAn ? 1 : 0.35}" marker-end="url(#tp-a)"/>`;
+    s += `<text x="${xm}" y="${y - 22}" text-anchor="middle" font-size="13" font-weight="700" fill="${TEAL}" opacity="${obenAn ? 1 : 0.35}" ${SCHR}>· ${T.f[i]}</text>`;
+    s += `<path d="M${x2},${y + bh + 3} Q${xm},${y + bh + 26} ${x1},${y + bh + 3}" fill="none" stroke="${ROT}" stroke-width="${aktiv && !runter ? 3 : 1.6}" opacity="${untenAn ? 1 : 0.35}" marker-end="url(#tp-b)"/>`;
+    s += `<text x="${xm}" y="${y + bh + 34}" text-anchor="middle" font-size="13" font-weight="700" fill="${ROT}" opacity="${untenAn ? 1 : 0.35}" ${SCHR}>: ${T.f[i]}</text>`;
+  }
+  T.e.forEach((e, i) => {
+    const hv = i === iV, hn = i === iN;
+    s += `<rect x="${x(i)}" y="${y}" width="${bw}" height="${bh}" rx="8" fill="${hv ? '#F6D88E' : hn ? '#DCEDED' : '#EEF4F4'}" stroke="${hv || hn ? LINIE : '#9FB8B8'}" stroke-width="${hv || hn ? 2 : 1.2}"/>`;
+    s += `<text x="${x(i) + bw / 2}" y="${y + 23}" text-anchor="middle" font-size="17" font-weight="700" fill="${LINIE}" ${SCHR}>${esc(e)}</text>`;
+  });
+  const lab = `Treppe ${T.e.join(', ')}. Nach rechts mal, nach links durch.${iV >= 0 && iN >= 0 ? ` Von ${bild.von} nach ${bild.nach}.` : ''}`;
+  return `<svg class="treppe-svg" viewBox="0 0 ${W} ${H}" width="100%" style="max-width:${W}px" role="img" aria-label="${esc(lab)}">${s}</svg>`;
+}
+// Zeitstrahl mit roten Bögen (Sprüngen) zwischen den Marken; „?“ = gesuchte Endzeit
+export function zeitstrahlSvg(bild) {
+  const m = bild.marken || [], n = m.length, W = 340, H = 92, y = 54, x0 = 22, x1 = W - 22;
+  const ROT = '#B4532A', SCHR = 'font-family="Atkinson Hyperlegible, sans-serif"';
+  const x = (i) => x0 + (x1 - x0) * i / Math.max(1, n - 1);
+  let s = `<line x1="${x0 - 12}" y1="${y}" x2="${x1 + 12}" y2="${y}" stroke="${LINIE}" stroke-width="2"/>`;
+  for (let i = 0; i < n - 1; i++) {
+    const a = x(i) + 3, b = x(i + 1) - 3, xm = (a + b) / 2;
+    s += `<path d="M${a},${y - 4} Q${xm},${y - 40} ${b},${y - 4}" fill="none" stroke="${ROT}" stroke-width="2"/>`;
+    if (bild.boegen && bild.boegen[i]) s += `<text x="${xm}" y="${y - 30}" text-anchor="middle" font-size="13" font-weight="700" fill="${ROT}" ${SCHR}>${esc(bild.boegen[i])}</text>`;
+  }
+  m.forEach((t, i) => {
+    s += `<line x1="${x(i)}" y1="${y - 7}" x2="${x(i)}" y2="${y + 7}" stroke="${LINIE}" stroke-width="2"/>`;
+    s += `<text x="${x(i)}" y="${y + 26}" text-anchor="middle" font-size="15" font-weight="700" fill="${LINIE}" ${SCHR}>${esc(t)}</text>`;
+  });
+  return `<svg class="zeitstrahl-svg" viewBox="0 0 ${W} ${H}" width="100%" style="max-width:${W}px" role="img" aria-label="${esc('Zeitstrahl: ' + m.join(', '))}">${s}</svg>`;
 }

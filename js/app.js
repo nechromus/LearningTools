@@ -42,7 +42,7 @@ import { allesNeuLaden } from './neuladen.js';
 import * as TW from './themenwahl.js';
 import * as TWU from './themenwahl-ui.js';
 
-export const APP_VERSION = '2.66.1';
+export const APP_VERSION = '2.67.0';
 // Messpunkte Ladezeit (21.11.): Start, Hochladen, Abschicken, Formelsammlung. Testgeräte laden keine Messung hoch.
 M.init({ app: 'mathe', version: APP_VERSION });
 
@@ -1917,6 +1917,9 @@ function erzeuge(g, stufe, opts = {}) {
   // Auftrag 54: Daten und Säulendiagramm Stufe 2 erst ab freigaben.daten_2 / diagramm_2
   if (g === 'daten' && !L.freigegeben(S, 'daten_2', L.tagKey())) stufe = 1;
   if (g === 'saeulen' && !L.freigegeben(S, 'diagramm_2', L.tagKey())) stufe = 1;
+  // Auftrag 80: Einheiten Stufe 2 ab einheiten_2, Stufe 3 ab einheiten_3; Zeit Stufe 3 (Zeitspanne) ab zeitspanne
+  if (g === 'einheit') stufe = !L.freigegeben(S, 'einheiten_2', L.tagKey()) ? 1 : !L.freigegeben(S, 'einheiten_3', L.tagKey()) ? Math.min(stufe, 2) : stufe;
+  if (g === 'zeit' && !L.freigegeben(S, 'zeitspanne', L.tagKey())) stufe = Math.min(stufe, 2);
   // Auftrag 55: Kosinus Stufe 3 (drei Längen, Sachtexte) erst ab freigaben.kosinus_2
   if (['kosinus', 'sinus', 'tangens'].includes(g) && !L.freigegeben(S, 'kosinus_2', L.tagKey())) stufe = Math.min(stufe, 2);   // Auftrag 69: gilt für sin und tan mit
   // Auftrag 70: sin, cos, tan gemischt, nie 3-mal hintereinander dieselbe Funktion
@@ -2114,7 +2117,9 @@ function grenzen() {
   grenzenCache = { k: schluessel, g };
   return g;
 }
-const erlaubt = (a) => L.befristetErlaubt(a, BEF()) && LP.aufgabeErlaubt(a, grenzen()) && !(a && wpGesperrt().includes(a.thema)) && !(a && !L.themaFreigegeben(S, a.thema, L.tagKey()));
+// Auftrag 80: Mit der Freigabe „einheiten“ (Einheiten-Treppe) kommen die Physik-Aufgaben zum Thema „einheiten“ nicht
+const physikEinheitenAus = (a) => !!(a && a.thema === 'einheiten' && L.fachVon(a) === 'physik' && S.freigaben && S.freigaben.einheiten);
+const erlaubt = (a) => !physikEinheitenAus(a) && L.befristetErlaubt(a, BEF()) && LP.aufgabeErlaubt(a, grenzen()) && !(a && wpGesperrt().includes(a.thema)) && !(a && !L.themaFreigegeben(S, a.thema, L.tagKey()));
 // Nächste Etappe wird ab ihrem Datum wirksam (Gerätezeit)
 function etappenAktualisieren() {
   if (!pakete()) return;
@@ -2194,7 +2199,7 @@ const TEST_GEN = {
   'minus-zahlen': ['minus-plus', 'geld-geschichte'], 'reihenfolge': ['reihenfolge'], 'potenzen': ['potenz'], 'bruch-bild': ['bruch-bild'],
   'prozent': ['prozent'], 'prozent-baukasten': ['baukasten'], 'prozent-formel': ['prozent-formel'], 'kreisdiagramm': ['kreisdiagramm'], 'rabatt': ['rabatt-geschichte'], 'neuer-preis': ['rabatt-geschichte'],
   'runden': ['runden'], 'kugel': ['kugel'], 'einmaleins': ['einmaleins'], 'mal-10': ['mal10'], 'zylinder': ['zylinder'], 'kegel': ['kegel'], 'pyramide': ['pyramide'], 'quader': ['quader'], 'zusammengesetzt': ['zusammengesetzt'],
-  'zehnerpotenzen': ['zehnerpotenz'], 'einheiten': ['einheiten'], 'gewichtskraft': ['gewichtskraft'], 'umstellen': ['gleichung', 'formel-umstellen'], 'dichte': ['dichte'], 'daten': ['daten'], 'diagramm': ['saeulen'], 'kosinus': ['kosinus'], 'sinus': ['sinus'], 'tangens': ['tangens'], 'trig-mix': ['trig-mix'], 'trig-weg': ['trig-weg'],
+  'zehnerpotenzen': ['zehnerpotenz'], 'einheiten': ['einheit'], 'zeit': ['zeit'], 'gewichtskraft': ['gewichtskraft'], 'umstellen': ['gleichung', 'formel-umstellen'], 'dichte': ['dichte'], 'daten': ['daten'], 'diagramm': ['saeulen'], 'kosinus': ['kosinus'], 'sinus': ['sinus'], 'tangens': ['tangens'], 'trig-mix': ['trig-mix'], 'trig-weg': ['trig-weg'],
   'quadr-funktionen': ['parabel'], 'quadr-gleichungen': ['qgleichung']
 };
 const testFokus = () => (S.upload.testgeraet && S.testFokus && (L.THEMEN.includes(S.testFokus.thema) || S.testFokus.thema === 'formelsammlung') ? S.testFokus : null);
@@ -2202,7 +2207,7 @@ const testFokus = () => (S.upload.testgeraet && S.testFokus && (L.THEMEN.include
 function testAufgabe(thema, stufe) {
   if (thema === 'formelsammlung') return findeEsAufgabe();
   const letzte = S.verlauf.letzteIds.slice(-10);
-  const pool = alleAufgaben().filter(a => a.thema === thema && a.stufe === stufe && !letzte.includes(a.id));
+  const pool = alleAufgaben().filter(a => a.thema === thema && a.stufe === stufe && !letzte.includes(a.id) && !(thema === 'einheiten' && physik(a))); // Auftrag 80: Einheiten-Treppe statt Physik
   const gens = TEST_GEN[thema] || [];
   const ausPool = () => pool.length ? wahl(pool) : null;
   const ausBaukasten = () => {
@@ -2826,6 +2831,7 @@ function neueAufgabe() {
   malMerkzettel();
   bzErklaerungEinmal();
   kosMerkzettel();
+  zeitMerkzettel();
   if (KOS_TASTEN_AN) kosTasten();
   trigMerkzettel();
   // Fehler-Detektiv: beim ersten Mal die Einführungskarte, danach nur über „?“
@@ -3928,6 +3934,20 @@ function kosMerkzettel() {
     <p class="kos-regel"><b>cos α = ${bruchHtml('Ankathete', 'Hypotenuse')}</b></p>
     <button class="btn btn-haupt" data-act="kosVerstanden">Verstanden</button></div>`);
 }
+// Auftrag 80: einmal vor der ersten Zeit-Aufgabe: Treppe und „mit 60, nicht mit 100“
+function zeitMerkzettel() {
+  const a = A && A.aufgabe;
+  if (!a || a.thema !== 'zeit' || S.verlauf.zeitMerk || $modal.classList.contains('offen')) return;
+  S.verlauf.zeitMerk = true;
+  protokoll(S, 'merkzettel', { art: 'zeit', aktion: 'gezeigt', id: a.id, ...hb('merkzettel.zeit') });
+  sichern();
+  oeffneModal(`<div class="hinweis-text kos-merk"><div class="merk-titel">Merkzettel</div><h2 class="modal-titel">Zeit umrechnen</h2>
+    <div class="kos-bild">${bildSvg({ form: 'treppe', art: 'zeit' })}</div>
+    <p>Nach rechts heißt mal, nach links heißt durch.</p>
+    <p class="kos-regel"><b>Bei der Zeit rechnest du mit 60, nicht mit 100.</b></p>
+    <p>1 h = 60 min. 1 h 30 min sind 90 min, nicht 130 min.</p>
+    <button class="btn btn-haupt" data-act="trigVerstanden" data-art="zeit">Verstanden</button></div>`);
+}
 const KOS_TASTEN_AN = true; // Okay des Vaters 19.11.
 // Tastenfolge einmal vor der ersten Kosinus-Aufgabe ab Stufe 2 (Nachtrag 56b): „cos α =“ ist nur der Name der Zahl
 function kosTasten() {
@@ -4049,7 +4069,7 @@ function teileHtml() {
       } else {
         const ok = t.versuche.find(v => v.richtig);
         const zeigen = ok ? `${eingabeText(ok.eingabe)}${t.einheit ? ' ' + t.einheit : ''}` : formatWert(t.ziel.wert, t.einheit, t.ziel.stellen);
-        inhalt = `${label}<div class="feld-zeile">${erledigtWert(t, zeigen)}${t.fsLob ? '<span class="fs-lob">Gut nachgeschlagen!</span>' : ''}</div>`;
+        inhalt = `${label}<div class="feld-zeile">${erledigtWert(t, zeigen)}${t.fsLob ? '<span class="fs-lob">Gut nachgeschlagen!</span>' : ''}${t.geldHinweis ? `<span class="geld-tipp">${esc(t.geldHinweis)}</span>` : ''}</div>`;
       }
     } else if (t.art === 'zp') {
       if (aktiv) inhalt = zpEingabeHtml(t);
@@ -4512,6 +4532,12 @@ function antwortGeben() {
     if (!richtig && t.nennerFest) fehler = { typ: 'gefaerbt-zaehler', text: `Zähl die gefärbten ${gefaerbtWort(a)} im Bild.` };
   }
   if (!richtig && !fehler && t.knobel) fehler = { typ: 'knobel', text: 'Probier es noch einmal. Oder tippe auf „In Schritten rechnen“.' };
+  // Auftrag 80: Euro mit nur 1 Stelle (3,5 statt 3,50) zählt als richtig, mit Tipp (kein Fehlversuch)
+  if (richtig && t.art === 'zahl' && t.quelle && t.quelle.geld2 && /^-?\d+,\d$/.test(t.eingabe)) {
+    const zwei = Number(t.ziel.wert).toFixed(2).replace('.', ',');
+    t.geldHinweis = `Bei Euro 2 Stellen: ${zwei} €`;
+    protokoll(S, 'geld_tipp', { id: a.id, teil: A.idx, eingabe, fehler: 'geld-zwei-stellen', ...hb('tipp.geld-zwei-stellen') });
+  }
   // Auftrag 44: Runden-Schritt am Schluss, die Zahl davor hatte schon höchstens 1 Stelle → erst ein Tipp, dann Fehlertyp „nachgerundet“
   if (!richtig && t.art === 'zahl') {
     const vor = schonGerundet(t);
@@ -4977,7 +5003,7 @@ function hinweisOeffnen(id) {
   }
   // Stufe „Gleich lang“: sofort der lange Hinweis, ohne Kosten.
   // Hinweis 23 „Prozent mit Formel“ (Auftrag 47): immer gleich die Karte, denn die Formelübersicht zeigt W/G = p/100, die Formelsammlung W/p = G/100.
-  if (langStufe() === 0 || id === 'formel' || id === 'daten' || id === 'kosinus' || id === 'sinus' || id === 'tangens' || id === 'trig' || id === 'parabel' || id === 'qgl') {
+  if (langStufe() === 0 || id === 'formel' || id === 'daten' || id === 'kosinus' || id === 'sinus' || id === 'tangens' || id === 'trig' || id === 'parabel' || id === 'qgl' || id === 'einheiten' || id === 'zeit') {
     protokoll(S, 'hinweis_lang', { hinweis: id, stufe: 0, kosten: 'keine', id: aufgabeId(), ...hb(id) });
     sichern();
     return zeigeHilfe(`<div class="hinweis-blatt">${hinweisBlatt(h)}</div>`, h.titel);

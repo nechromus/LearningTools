@@ -332,6 +332,8 @@ export function erkenneFehler(aufgabe, teil, eingabeText) {
   if (ziel == null) return null;
   // 24.11.: typische Fehler am Schritt (Baukästen parabel, qgleichung)
   if (teil && Array.isArray(teil.typische)) { const f = teil.typische.find(x => gleich(w, x.wert)); if (f) return { typ: f.typ, text: f.text }; }
+  // Auftrag 80: Einheiten – Ziffern richtig, Komma falsch (und nicht schon falscher Faktor)
+  if (teil && teil.kommaTipp && !gleich(w, ziel) && w !== 0 && ziffernGleich(w, ziel)) return { typ: 'einheit-komma', text: teil.kommaTipp };
 
   // Doppeltes Minus und Minus vor einer Klammer mit Minus innen (Auftrag 21)
   const par = (aufgabe.parameter || []).filter(x => typeof x === 'number');
@@ -800,6 +802,8 @@ export function muehGruppe(a, { umformen = false, gruppen = null } = {}) {
   if (g.startsWith('block') || a.typ === 'bruch') return 'kurz';
   if (g === 'zehnerpotenz') return a.stufe === 1 ? 'kurz' : 'normal';       // schreiben / rechnen
   if (g === 'einheiten') return 'kurz';
+  if (g === 'einheit') return (a.stufe || 1) >= 3 || a.form === 'alltag' ? 'normal' : 'kurz';   // Auftrag 80
+  if (g === 'zeit') return a.form === 'spanne' || a.form === 'ende' ? 'normal' : 'kurz';
   if (g === 'gleichung') return a.stufe === 1 ? 'kurz' : 'normal';
   if (g === 'formel-umstellen' || a.typ === 'formel') return 'normal';
   if (['mehrfrage', 'zuordnung'].includes(a.typ)) return 'lang';
@@ -1093,13 +1097,13 @@ export function hoechsteKachel(feld) {
 // ---------- Aufgaben aus JSON kontrollieren (Elternbereich, Tools) ----------
 
 export const TYPEN = ['zahl', 'auswahl', 'bruch', 'schritte', 'zuordnung', 'mehrfrage', 'zehnerpotenz', 'formel', 'detektiv'];
-export const THEMEN = ['minus-zahlen', 'reihenfolge', 'potenzen', 'bruch-bild', 'zuordnung', 'prozent', 'prozent-baukasten', 'prozent-formel', 'rabatt', 'neuer-preis', 'kreisdiagramm', 'runden', 'kugel', 'einmaleins', 'mal-10', 'zylinder', 'kegel', 'pyramide', 'zehnerpotenzen', 'einheiten', 'gewichtskraft', 'umstellen', 'dichte', 'quader', 'zusammengesetzt', 'daten', 'diagramm', 'kosinus', 'sinus', 'tangens', 'trig-mix', 'trig-weg', 'quadr-funktionen', 'quadr-gleichungen'];
+export const THEMEN = ['minus-zahlen', 'reihenfolge', 'potenzen', 'bruch-bild', 'zuordnung', 'prozent', 'prozent-baukasten', 'prozent-formel', 'rabatt', 'neuer-preis', 'kreisdiagramm', 'runden', 'kugel', 'einmaleins', 'mal-10', 'zylinder', 'kegel', 'pyramide', 'zehnerpotenzen', 'einheiten', 'gewichtskraft', 'umstellen', 'dichte', 'quader', 'zusammengesetzt', 'daten', 'diagramm', 'kosinus', 'sinus', 'tangens', 'trig-mix', 'trig-weg', 'quadr-funktionen', 'quadr-gleichungen', 'zeit'];
 // Fach je Thema (Auftrag 13). Fehlt das Feld fach an der Aufgabe, gilt das Fach des Themas.
 export const PHYSIK_THEMEN = ['zehnerpotenzen', 'einheiten', 'gewichtskraft', 'dichte'];
 export const fachVon = (a) => (a && (a.fach || (PHYSIK_THEMEN.includes(a.thema) ? 'physik' : 'mathe'))) || 'mathe';
 // Körper mit Taschenrechner: eigene Plätze (Schritte und Abschluss), nicht bei Text und Struktur aus dem allgemeinen Pool
 export const KOERPER = ['kugel', 'zylinder', 'kegel', 'pyramide', 'quader', 'zusammengesetzt'];
-export const BILDFORMEN = ['streifen', 'kreis', 'quadrat', 'rechteck', 'kreisdiagramm', 'kugel', 'zylinder', 'kegel', 'pyramide', 'quader', 'quader-kegel', 'tabelle', 'saeulen', 'dreieck', 'parabel'];
+export const BILDFORMEN = ['streifen', 'kreis', 'quadrat', 'rechteck', 'kreisdiagramm', 'kugel', 'zylinder', 'kegel', 'pyramide', 'quader', 'quader-kegel', 'tabelle', 'saeulen', 'dreieck', 'parabel', 'treppe', 'zeitstrahl'];
 
 export function kontrolliereAufgabe(a, hinweisIds, vorhandeneIds = new Set()) {
   const f = [];
@@ -1343,7 +1347,7 @@ export function kuerzelAufgabe(a) {
   const lw = a.loesungsweg.map(z => typeof z === 'string' ? z.replace(/→\s*(Volumen|Oberfläche|Mantel|Grundfläche)\b(?!\s*\()/g, (_, w) => `→ ${KUERZEL_VON[w]} (${w})`) : z);
   return lw.some((z, i) => z !== a.loesungsweg[i]) ? { ...a, loesungsweg: lw } : a;
 }
-export const FREIGABEN = ['minusminus', 'prozent_formel', 'prozent_formel_2', 'halbkugel', 'fs_suchen', 'zusammengesetzt', 'daten', 'daten_2', 'diagramm', 'diagramm_2', 'prozent_p', 'prozent_g', 'kosinus', 'kosinus_2'];
+export const FREIGABEN = ['minusminus', 'prozent_formel', 'prozent_formel_2', 'halbkugel', 'fs_suchen', 'zusammengesetzt', 'daten', 'daten_2', 'diagramm', 'diagramm_2', 'prozent_p', 'prozent_g', 'kosinus', 'kosinus_2', 'einheiten', 'einheiten_2', 'einheiten_3', 'zeit', 'zeitspanne'];
 // Befristete Hilfen (Auftrag 41): gelten bis einschließlich Datum, ohne Datum aus
 export const HILFEN_BIS = ['malzeichen_hilfe', 'malzeichen_merk'];
 export const hilfeAn = (z, k, heute) => !!(z && z.hilfenBis && z.hilfenBis[k] && heute <= z.hilfenBis[k]);
@@ -1460,7 +1464,7 @@ const zylDezimal = (a) => [a.bild && a.bild.r, a.bild && a.bild.d, a.bild && a.b
 // LK-095 (Auftrag 54 und weitere): Daten, Säulendiagramm, Prozent mit Formel, Kreisdiagramm. undefined = nicht zuständig.
 function teilschrittNeu(a, t, l) {
   const q = t.quelle || {};
-  if (q.teilschritt && (a.generator === 'parabel' || a.generator === 'qgleichung')) return q.teilschritt; // 24.11.: steht am Schritt
+  if (q.teilschritt && (a.generator === 'parabel' || a.generator === 'qgleichung' || a.generator === 'einheit' || a.generator === 'zeit')) return q.teilschritt; // 24.11., Auftrag 80: steht am Schritt
   if (a.thema === 'daten') return 'mittel.spann@2';                       // Werte ungeordnet in einer Tabelle
   if (a.thema === 'diagramm') {
     if (Number.isInteger(q.saeule_setzen) || t.art === 'saeule') return 'daten.zeichnen@1';
@@ -1506,7 +1510,7 @@ function teilschrittNeu(a, t, l) {
 }
 export function teilschrittAufgabe(a) {
   if (a && a.typ !== 'detektiv') {
-    if ((a.generator === 'parabel' || a.generator === 'qgleichung') && a.teilschritt) return a.teilschritt; // 24.11.
+    if ((a.generator === 'parabel' || a.generator === 'qgleichung' || a.generator === 'einheit' || a.generator === 'zeit') && a.teilschritt) return a.teilschritt; // 24.11., Auftrag 80
     if (a.thema === 'daten') return 'mittel.spann@2';
     if (a.thema === 'diagramm') return (a.stufe || 1) >= 2 ? 'daten.zeichnen@3' : 'daten.rechnen@1';
     if (a.generator === 'prozent-formel') {
@@ -1614,8 +1618,9 @@ export function mal10Fehler(rechnung, w, ziel) {
   return { typ: 'mal10-ziffer-weg', text: 'Alle Ziffern bleiben. Nur das Komma rutscht.', tafel };
 }
 // Themen, die erst ab ihrem Freigabedatum kommen (Auftrag 30). Steht so ein Thema im Wochenplan unter „gesperrt“, wird es ab dem Datum frei.
-export const FREIGABE_THEMEN = { 'prozent-formel': 'prozent_formel', 'zusammengesetzt': 'zusammengesetzt', 'daten': 'daten', 'diagramm': 'diagramm', 'kosinus': 'kosinus' };
-export const themaFreigegeben = (z, thema, heute) => !FREIGABE_THEMEN[thema] || freigegeben(z, FREIGABE_THEMEN[thema], heute);
+export const FREIGABE_THEMEN = { 'prozent-formel': 'prozent_formel', 'zusammengesetzt': 'zusammengesetzt', 'daten': 'daten', 'diagramm': 'diagramm', 'kosinus': 'kosinus', 'einheiten': 'einheiten', 'zeit': 'zeit' };
+// Auftrag 80: „einheiten“ war vorher ein Physik-Thema ohne Freigabe; Kinder ohne Freigabe-Eintrag behalten es wie bisher.
+export const themaFreigegeben = (z, thema, heute) => !FREIGABE_THEMEN[thema] || (thema === 'einheiten' && !(z && z.freigaben && z.freigaben.einheiten)) || freigegeben(z, FREIGABE_THEMEN[thema], heute);
 export const freigegeben = (z, k, heute) => !!(z && z.freigaben && z.freigaben[k] && z.freigaben[k] <= heute);
 export const bedienung = (e, k) => { const b = BEDIENUNG.find(x => x.k === k); return typeof (e || {})[b.f] === 'boolean' ? e[b.f] : b.std; };
 import { paketeAusWerte } from './lernplan.js';

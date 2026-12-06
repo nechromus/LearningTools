@@ -1080,6 +1080,7 @@ mark.signal { background: rgba(245, 180, 60, .35); color: inherit; border-radius
 .fs-pin-formel { font-size: 19px; grid-column: 1; }
 .fs-pin-x { grid-row: 1 / 3; grid-column: 2; border: 0; background: none; font-size: 18px; color: #5A6A6B; min-width: 36px; min-height: 36px; }
 .fs-lob { margin-left: 8px; padding: 3px 10px; border-radius: 999px; background: #FBF1DE; color: #6B4A12; font-size: 14px; font-weight: 700; }
+.geld-tipp { margin-left: 8px; padding: 3px 10px; border-radius: 999px; background: #E6F0F0; color: #0E4A4F; font-size: 14px; font-weight: 700; }
 .fs-loesung { margin-top: 6px; font-size: 15px; }
 .fs-formel, .fs-z-formel, .fs-pin-formel, .fs-wahl { font-family: "Liberation Sans", Arial, Helvetica, sans-serif; }
 .fs-blatt { color: #1E2A2B; }

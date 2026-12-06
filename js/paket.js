@@ -15,7 +15,7 @@ export const KOPF_GEN = {
   'minus-zahlen': ['minus-plus'], 'reihenfolge': ['reihenfolge'], 'potenzen': ['potenz'], 'einmaleins': ['einmaleins'],
   'mal-10': ['mal10'], 'prozent': ['prozent'], 'prozent-baukasten': ['baukasten'], 'prozent-formel': ['prozent-formel'], 'kreisdiagramm': ['kreisdiagramm'], 'runden': ['runden'], 'bruch-bild': ['bruch-bild'],
   // Physik und Umstellen (Auftrag 13): kommen wie kurze Aufgaben, etwa halb Pool, halb Baukasten
-  'zehnerpotenzen': ['zehnerpotenz'], 'einheiten': ['einheiten'], 'gewichtskraft': ['gewichtskraft'], 'umstellen': ['gleichung', 'formel-umstellen'], 'dichte': ['dichte'],
+  'zehnerpotenzen': ['zehnerpotenz'], 'gewichtskraft': ['gewichtskraft'], 'umstellen': ['gleichung', 'formel-umstellen'], 'dichte': ['dichte'],
   // Auftrag 56: Themen nur aus dem Baukasten, sonst im normalen Ablauf nie erreichbar (nur über den Wochenplan bzw. Pakete)
   'kosinus': ['kosinus'], 'daten': ['daten'], 'diagramm': ['saeulen'],
   // Auftrag 69: Sinus und Tangens wie Kosinus
@@ -25,10 +25,12 @@ export const KOPF_GEN = {
   // 24.11.: Quadratische Funktionen und Gleichungen (Themenwahl)
   'quadr-funktionen': ['parabel'], 'quadr-gleichungen': ['qgleichung'],
   // Lösungsweg Zeile für Zeile (22.11.)
-  'trig-weg': ['trig-weg']
+  'trig-weg': ['trig-weg'],
+  // Auftrag 80: Einheiten (Treppe) und Zeit; ersetzt bei „einheiten“ den Physik-Baukasten (Physik-Aufgaben der Lerneinheit ruhen)
+  'einheiten': ['einheit'], 'zeit': ['zeit']
 };
 // Themen, die etwa zur Hälfte aus dem Pool kommen (mit Geschichten), sonst aus dem Baukasten (neutrale Zahlen)
-export const HALB_POOL = ['zehnerpotenzen', 'einheiten', 'gewichtskraft', 'umstellen', 'dichte'];
+export const HALB_POOL = ['zehnerpotenzen', 'gewichtskraft', 'umstellen', 'dichte'];
 export const BLOCK_GEN = { 'einmaleins': 'einmaleins', 'potenzen': 'potenz', 'mal-10': 'mal10', 'minus-zahlen': 'minus-plus' };
 export const KOPF_THEMEN = Object.keys(KOPF_GEN);
 export const WEITERE_THEMEN = THEMEN.filter(t => !KOPF_THEMEN.includes(t));
