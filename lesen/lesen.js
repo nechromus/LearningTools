@@ -17,7 +17,7 @@ import * as EN from './entscheidung.js';
 import { allesNeuLaden } from '../js/neuladen.js';
 import * as FB from '../js/feedback.js';
 
-export const LESE_VERSION = '0.17.3';
+export const LESE_VERSION = '0.17.4';
 // Messpunkte Ladezeit (21.11.): Start, Hochladen, Inhalt, Abschicken. Testgeräte laden keine Messung hoch.
 M.init({ app: 'lesen', version: LESE_VERSION });
 const KEY = 'archiv-v1', LOG_KEY = 'archiv-v1-log';
@@ -366,7 +366,27 @@ const INHALT_KEY = 'archiv-v1-inhalt';
 // INH_ALLE: alle geprüften Inhalte; INH: nur freie Geschichten (Auftrag 67, eine neue Geschichte pro Tag)
 let INH = null, INH_ALLE = null, inhaltFehler = null, inhaltLaedt = null;
 const inhaltPfad = (p) => `daten/${ordner()}/lesen/inhalt/${p}`;
-function inhaltCache() { try { return JSON.parse(localStorage.getItem(INHALT_KEY) || 'null'); } catch (e) { return null; } }
+// 6.12.: Inhalt im Cache-Speicher des Geräts (localStorage teilt sich das Kontingent mit Übungs- und Eltern-App und war
+// für die 180 Texte und 660 Fragen zu klein: dann wurde bei jedem Start alles neu geholt). Alter Stand aus localStorage wird übernommen.
+const INHALT_CACHE = 'lese-inhalt-v1', INHALT_URL = 'https://lese.local/inhalt.json';
+let inhaltSpeicher;
+async function inhaltCache() {
+  if (inhaltSpeicher !== undefined) return inhaltSpeicher;
+  let x = null;
+  try { const r = await (await caches.open(INHALT_CACHE)).match(INHALT_URL); if (r) x = await r.json(); } catch (e) { /* ohne Speicher */ }
+  if (!x) { try { x = JSON.parse(localStorage.getItem(INHALT_KEY) || 'null'); } catch (e) { x = null; } }
+  inhaltSpeicher = x;
+  return x;
+}
+async function inhaltSichern(roh) {
+  inhaltSpeicher = roh;
+  try {
+    await (await caches.open(INHALT_CACHE)).put(INHALT_URL, new Response(JSON.stringify(roh), { headers: { 'Content-Type': 'application/json' } }));
+    try { localStorage.removeItem(INHALT_KEY); } catch (e) { /* egal */ }
+    return;
+  } catch (e) { /* ohne Cache-Speicher */ }
+  try { localStorage.setItem(INHALT_KEY, JSON.stringify(roh)); } catch (e) { /* zu groß: nur im Speicher */ }
+}
 function inhaltAnwenden(roh) {
   BASIS = KL.inhaltPruefen(roh);
   inhaltNeuRechnen();
@@ -433,27 +453,35 @@ async function inhaltLaden() {
   if (inhaltLaedt) return inhaltLaedt;
   M.lauf('inhalt');
   inhaltLaedt = (async () => {
-    const alt = inhaltCache();
-    if (alt && alt.ordner === ordner() && !INH) inhaltAnwenden(alt);
+    const alt0 = await inhaltCache();
+    const alt = alt0 && alt0.ordner === ordner() ? alt0 : null;
+    if (alt && alt.index && !INH) inhaltAnwenden(alt);
     try {
       const index = await U.dateiLesen(S.upload, inhaltPfad('index.json'));
       if (!index) { INH = null; inhaltFehler = 'leer'; return; }
-      if (alt && alt.ordner === ordner() && alt.index && alt.index.stand === index.stand) {
+      if (alt && alt.index && alt.index.stand === index.stand) {
         // storylines.json ist klein: immer neu lesen (Knopftexte, Style, Folgen können sich ohne neuen Stand ändern)
         const sl = await U.dateiLesen(S.upload, inhaltPfad('storylines.json'));
-        if (sl && JSON.stringify(sl) !== JSON.stringify(alt.storylines)) { alt.storylines = sl; try { localStorage.setItem(INHALT_KEY, JSON.stringify(alt)); } catch (e) { /* egal */ } inhaltAnwenden(alt); }
+        if (sl && JSON.stringify(sl) !== JSON.stringify(alt.storylines)) { const neu = { ...alt, storylines: sl }; await inhaltSichern(neu); inhaltAnwenden(neu); }
         else if (!INH) inhaltAnwenden(alt);
         return;
       }
       const roh = { ordner: ordner(), index, storylines: await U.dateiLesen(S.upload, inhaltPfad('storylines.json')), texte: {}, fragen: {} };
+      // 6.12.: geänderte Dateien zu zehnt parallel holen; was schon geholt ist, bleibt als Vorrat (bricht das Laden ab, geht es beim nächsten Mal dort weiter)
+      const vorrat = { texte: { ...((alt && alt.vorrat && alt.vorrat.texte) || {}) }, fragen: { ...((alt && alt.vorrat && alt.vorrat.fragen) || {}) } };
       const nimm = async (art, liste) => {
+        const fehlt = [];
         for (const { id, v } of liste || []) {
-          const a = alt && alt.ordner === ordner() && alt[art] && alt[art][id];
-          roh[art][id] = a && a.v === v ? a : await U.dateiLesen(S.upload, inhaltPfad(`${art}/${id}.json`));
+          const a = (alt && alt[art] && alt[art][id] && alt[art][id].v === v && alt[art][id]) || (vorrat[art][id] && vorrat[art][id].v === v && vorrat[art][id]);
+          if (a) roh[art][id] = a; else fehlt.push(id);
         }
+        let i = 0;
+        const arbeiter = async () => { while (i < fehlt.length) { const id = fehlt[i++]; const x = await U.dateiLesen(S.upload, inhaltPfad(`${art}/${id}.json`)); roh[art][id] = x; if (x) vorrat[art][id] = x; } };
+        await Promise.all(Array.from({ length: Math.min(10, fehlt.length) }, arbeiter));
       };
-      await nimm('texte', index.texte); await nimm('fragen', index.fragen);
-      try { localStorage.setItem(INHALT_KEY, JSON.stringify(roh)); } catch (e) { /* zu groß: nur im Speicher */ }
+      try { await nimm('texte', index.texte); await nimm('fragen', index.fragen); }
+      catch (e) { if (Object.keys(vorrat.texte).length + Object.keys(vorrat.fragen).length) await inhaltSichern({ ...(alt || { ordner: ordner(), index: null, storylines: null, texte: {}, fragen: {} }), vorrat }); throw e; }
+      await inhaltSichern(roh);
       inhaltAnwenden(roh);
       inhaltFehler = null;
     } catch (e) { inhaltFehler = INH ? null : (e.status === 0 ? 'offline' : 'fehler'); }
