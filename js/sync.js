@@ -23,12 +23,23 @@ function fehlerText(status) {
   return `GitHub meldet Fehler ${status}.`;
 }
 
+// 6.12.: Gleich nach dem Öffnen scheitern auf Tobias' iPhones oft alle ersten Anfragen ohne Verbindung (nach etwa 0,8 s),
+// kurz danach geht es. Lesen wird darum bei „keine Verbindung“ nach 0,7 s und 2 s noch einmal versucht (Schreiben nicht).
+async function holen(url, method, opts) {
+  const warten = method === 'GET' ? [700, 2000] : [];
+  for (let i = 0; ; i++) {
+    try { return await fetch(url, opts); } catch (e) {
+      if (i >= warten.length) throw e;
+      await new Promise(r => setTimeout(r, warten[i]));
+    }
+  }
+}
 async function anfrage(cfg, method, url, body, accept = 'application/vnd.github+json', art = null) {
   // Messpunkte Ladezeit: jede Anfrage mit Wartezeit, Dauer und Größe (ohne Schlüssel und Kopfzeilen)
   const tok = M.anfrageStart(url, art || (method === 'PUT' ? 'schreiben' : method === 'DELETE' ? 'loeschen' : accept.includes('raw') ? 'lesen' : 'sha'));
   let r;
   try {
-    r = await fetch(url, {
+    r = await holen(url, method, {
       method, cache: 'no-store',
       headers: {
         Authorization: `Bearer ${cfg.token}`,
