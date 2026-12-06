@@ -64,46 +64,76 @@ export async function verbindungTesten(cfg) {
   return { privat: !!info.private, name: info.full_name };
 }
 
-export async function dateiSchreiben(cfg, pfad, inhalt, nachricht) {
-  const url = pfadUrl(cfg, pfad);
-  for (let versuch = 0; versuch < 2; versuch++) {
-    let sha;
-    const g = await anfrage(cfg, 'GET', url, undefined, undefined, 'sha');
-    if (g.status === 200) sha = (await g.json()).sha;
-    else if (g.status !== 404) throw new UploadFehler(g.status, fehlerText(g.status));
-    const p = await anfrage(cfg, 'PUT', url, { message: nachricht, content: base64(inhalt), ...(sha ? { sha } : {}) });
-    if (p.ok) return true;
-    if ((p.status === 409 || p.status === 422) && versuch === 0) continue; // jemand war schneller: neu versuchen
-    throw new UploadFehler(p.status, fehlerText(p.status));
-  }
-  return false;
+// Schreiben nacheinander (6.12., Ladezeit): Jedes Schreiben ist ein Commit auf main. Zwei gleichzeitige Commits
+// lehnt GitHub mit 409 ab (auch bei verschiedenen Dateien), dann musste neu versucht werden. Darum schreibt
+// jede App immer nur eine Datei auf einmal; Lesen läuft weiter parallel.
+let schreibKette = Promise.resolve();
+function nacheinander(fn) {
+  const p = schreibKette.then(fn, fn);
+  // Hängt ein Schreiben (Netz weg), warten die nächsten höchstens 20 s darauf
+  schreibKette = Promise.race([p.catch(() => {}), new Promise(r => setTimeout(r, 20000))]);
+  return p;
+}
+// Zuletzt bekannte Kennung (sha) je Datei: aus dem eigenen Schreiben bzw. aus dateiMitSha.
+// Spart vor dem Schreiben das Holen der ganzen Datei; stimmt sie nicht mehr, meldet GitHub 409 und es wird neu geholt.
+const shaBekannt = new Map();
+const shaSchluessel = (cfg, pfad) => `${cfg.repo}|${pfad}`;
+async function shaAusAntwort(cfg, pfad, p) {
+  try { const j = await p.clone().json(); if (j && j.content && j.content.sha) shaBekannt.set(shaSchluessel(cfg, pfad), j.content.sha); } catch (e) { /* ohne sha */ }
+}
+export const __shaBekannt = shaBekannt; // nur für Tests
+
+export function dateiSchreiben(cfg, pfad, inhalt, nachricht) {
+  return nacheinander(async () => {
+    const url = pfadUrl(cfg, pfad), key = shaSchluessel(cfg, pfad);
+    for (let versuch = 0; versuch < 3; versuch++) {
+      let sha = versuch === 0 ? shaBekannt.get(key) : undefined;
+      if (!sha) {
+        const g = await anfrage(cfg, 'GET', url, undefined, undefined, 'sha');
+        if (g.status === 200) sha = (await g.json()).sha;
+        else if (g.status !== 404) throw new UploadFehler(g.status, fehlerText(g.status));
+      }
+      const p = await anfrage(cfg, 'PUT', url, { message: nachricht, content: base64(inhalt), ...(sha ? { sha } : {}) });
+      if (p.ok) { await shaAusAntwort(cfg, pfad, p); return true; }
+      shaBekannt.delete(key);
+      if ((p.status === 409 || p.status === 422) && versuch < 2) { if (versuch) await new Promise(r => setTimeout(r, 400)); continue; } // jemand war schneller: neu versuchen
+      throw new UploadFehler(p.status, fehlerText(p.status));
+    }
+    return false;
+  });
 }
 
 // Datei mit ihrer Kennung (sha) lesen. Für Dateien, die nur geschrieben werden dürfen, wenn sie sich nicht geändert haben.
 // Gibt { inhalt (JSON oder null), sha (oder null) } zurück.
 export async function dateiMitSha(cfg, pfad) {
   const r = await anfrage(cfg, 'GET', pfadUrl(cfg, pfad), undefined, undefined, 'mitsha');
-  if (r.status === 404) return { inhalt: null, sha: null };
+  if (r.status === 404) { shaBekannt.delete(shaSchluessel(cfg, pfad)); return { inhalt: null, sha: null }; }
   if (!r.ok) throw new UploadFehler(r.status, fehlerText(r.status));
   const j = await r.json();
   const bin = atob(String(j.content || '').replace(/\s/g, ''));
   const bytes = Uint8Array.from(bin, c => c.charCodeAt(0));
+  if (j.sha) shaBekannt.set(shaSchluessel(cfg, pfad), j.sha);
   return { inhalt: JSON.parse(new TextDecoder().decode(bytes)), sha: j.sha };
 }
 // Nur schreiben, wenn die Datei noch die Kennung sha hat (sha null = Datei darf es noch nicht geben).
 // Gibt true zurück, wenn geschrieben; false, wenn jemand anderes schneller war.
-export async function dateiSchreibenWenn(cfg, pfad, inhalt, sha, nachricht) {
-  const p = await anfrage(cfg, 'PUT', pfadUrl(cfg, pfad), { message: nachricht, content: base64(inhalt), ...(sha ? { sha } : {}) });
-  if (p.ok) return true;
-  if (p.status === 409 || p.status === 422) return false;
-  throw new UploadFehler(p.status, fehlerText(p.status));
+export function dateiSchreibenWenn(cfg, pfad, inhalt, sha, nachricht) {
+  return nacheinander(async () => {
+    const p = await anfrage(cfg, 'PUT', pfadUrl(cfg, pfad), { message: nachricht, content: base64(inhalt), ...(sha ? { sha } : {}) });
+    if (p.ok) { await shaAusAntwort(cfg, pfad, p); return true; }
+    shaBekannt.delete(shaSchluessel(cfg, pfad));
+    if (p.status === 409 || p.status === 422) return false;
+    throw new UploadFehler(p.status, fehlerText(p.status));
+  });
 }
 
 // Neue Datei mit fertigem Base64-Inhalt anlegen (Bilder fürs Feedback). Der Name ist neu, deshalb ohne sha.
-export async function dateiNeuBase64(cfg, pfad, b64, nachricht) {
-  const p = await anfrage(cfg, 'PUT', pfadUrl(cfg, pfad), { message: nachricht, content: b64 });
-  if (!p.ok) throw new UploadFehler(p.status, fehlerText(p.status));
-  return true;
+export function dateiNeuBase64(cfg, pfad, b64, nachricht) {
+  return nacheinander(async () => {
+    const p = await anfrage(cfg, 'PUT', pfadUrl(cfg, pfad), { message: nachricht, content: b64 });
+    if (!p.ok) throw new UploadFehler(p.status, fehlerText(p.status));
+    return true;
+  });
 }
 // Datei als Blob lesen (Bilder in der Eltern-App). Gibt null zurück, wenn es sie nicht gibt.
 export async function dateiBlob(cfg, pfad) {
@@ -133,7 +163,11 @@ export async function ordnerLesen(cfg, pfad) {
 }
 
 // Löscht eine Datei im Repo (nur Eltern-App, für Pakete)
-export async function dateiLoeschen(cfg, pfad, nachricht) {
+export function dateiLoeschen(cfg, pfad, nachricht) {
+  return nacheinander(() => loeschenJetzt(cfg, pfad, nachricht));
+}
+async function loeschenJetzt(cfg, pfad, nachricht) {
+  shaBekannt.delete(shaSchluessel(cfg, pfad));
   const url = pfadUrl(cfg, pfad);
   const g = await anfrage(cfg, 'GET', url, undefined, undefined, 'sha');
   if (g.status === 404) return false;

@@ -42,7 +42,7 @@ import { allesNeuLaden } from './neuladen.js';
 import * as TW from './themenwahl.js';
 import * as TWU from './themenwahl-ui.js';
 
-export const APP_VERSION = '2.67.0';
+export const APP_VERSION = '2.67.1';
 // Messpunkte Ladezeit (21.11.): Start, Hochladen, Abschicken, Formelsammlung. Testgeräte laden keine Messung hoch.
 M.init({ app: 'mathe', version: APP_VERSION });
 
@@ -573,7 +573,7 @@ async function standAbgleich(erzwingen = false) {
   if (!S.einstellungen.name || u.testgeraet || u.testAls || !u.repo || !u.token) return false;
   if (!erzwingen && Date.now() - standZuletztGeprueft < 20 * 1000) return false;
   standZuletztGeprueft = Date.now();
-  const datei = await U.dateiLesen(u, standPfad());
+  const datei = await standLesen();
   u.standGeprueft = true;
   if (!datei) { sichern(); return false; }
   u.standOnline = { gespeichert: datei.gespeichert, geraetId: datei.geraetId };
@@ -642,6 +642,15 @@ const SCHLUESSEL_KIND = 'Deine Übungen werden gerade nicht gesichert. Sag bitte
 function schluesselKarte() {
   return schluesselKaputt() ? `<section class="info-karte schluessel-karte"><b>${esc(SCHLUESSEL_KIND)}</b><div class="gedaempft">Deine Zeit und deine Punkte bleiben auf dem Handy.</div>${qrKnopf('abgelaufen', 'btn klein')}</section>` : '';
 }
+// Spielstand vom Server lesen, mit Kennung (sha): Das Schreiben danach braucht die Datei dann nicht noch einmal zu holen.
+// juengerAls: ein Ergebnis, das höchstens so alt ist (ms), wird wiederverwendet.
+let standGelesen = null;
+async function standLesen(juengerAls = 0) {
+  if (juengerAls && standGelesen && Date.now() - standGelesen.t < juengerAls) return standGelesen.datei;
+  const { inhalt } = await U.dateiMitSha(S.upload, standPfad());
+  standGelesen = { t: Date.now(), datei: inhalt };
+  return inhalt;
+}
 async function standHochladen(erzwingen = false) {
   const u = S.upload;
   if (standLaeuft) { if (erzwingen) standNochmal = true; return false; } // läuft schon: danach noch einmal
@@ -651,7 +660,7 @@ async function standHochladen(erzwingen = false) {
   if (!erzwingen && kern === u.standKern) return false;
   standLaeuft = true;
   try {
-    const server = await U.dateiLesen(u, standPfad());
+    const server = await standLesen(5000); // eben beim Abgleich gelesen: nicht noch einmal holen (6.12., Ladezeit)
     u.standGeprueft = true;
     if (server && revVon(server) > (u.standRev || 0) && !eigeneFassung(server)) {
       if (mehrGeraete() && zusammenMoeglich()) { standLaeuft = false; standZusammen(server); return false; }
@@ -660,7 +669,9 @@ async function standHochladen(erzwingen = false) {
       return false;
     }
     const datei = { ...spielstandAus(S), rev: revVon(server) + 1 };
+    standGelesen = null;
     await U.dateiSchreiben(u, standPfad(), JSON.stringify(datei), `Spielstand ${datei.rev}`);
+    standGelesen = { t: Date.now(), datei };
     u.standRev = datei.rev;
     u.standKern = kern;
     u.standOnline = { gespeichert: datei.gespeichert, geraetId: S.geraetId };
