@@ -290,9 +290,17 @@ function parabelForm(form, st, rng) {
 
 // ==================== Quadratische Gleichungen ====================
 const basisG = { thema: 'quadr-gleichungen', fach: 'mathe', hinweise: ['qgl'] };
+// Auftrag 81: x₁ und x₂ vertauscht (Tipp mit den Zahlen der Aufgabe) und beide Lösungen in einem Feld (−9 und −7 als −97 oder −79)
+const reihenfolgeTyp = (l1, l2, wert) => ({ wert, typ: 'loesung-reihenfolge', text: `Beide Werte stimmen, nur die Reihenfolge nicht. ${l1 < 0 ? 'Bei negativen Zahlen gilt: ' : ''}${zt(l1)} ist kleiner als ${zt(l2)}.` });
+function zweiInEinemTyp(l1, l2) {
+  if (!Number.isInteger(l1) || !Number.isInteger(l2) || !l1 || !l2) return [];
+  const a = String(Math.abs(l1)), b = String(Math.abs(l2)), t = { typ: 'zwei-loesungen-ein-feld', text: 'Jede Lösung kommt in ihr eigenes Feld.' };
+  return [...new Set([a + b, b + a])].flatMap(z => [Number(z), -Number(z)]).map(wert => ({ wert, ...t }));
+}
+const lsgZusatz = (l1, l2) => ({ x1: [reihenfolgeTyp(l1, l2, l2), ...zweiInEinemTyp(l1, l2)], x2: [reihenfolgeTyp(l1, l2, l1), ...zweiInEinemTyp(l1, l2)] });
 const lsgSchritte = (l1, l2, ts, typ1 = [], typ2 = []) => l1 === l2
   ? [{ text: 'x =', wert: l1, teilschritt: ts, typische: typ1 }]
-  : [{ text: 'x₁ (die kleinere) =', wert: l1, teilschritt: ts, typische: typ1 }, { text: 'x₂ (die größere) =', wert: l2, teilschritt: ts, typische: typ2 }];
+  : [{ text: 'x₁ (die kleinere) =', wert: l1, teilschritt: ts, typische: [...typ1, ...lsgZusatz(l1, l2).x1] }, { text: 'x₂ (die größere) =', wert: l2, teilschritt: ts, typische: [...typ2, ...lsgZusatz(l1, l2).x2] }];
 const D_TIPP = { 0: 'D < 0: Aus einer negativen Zahl gibt es keine Wurzel. Keine Lösung.', 1: 'D = 0: ± 0 ist dasselbe. Genau eine Lösung.', 2: 'D > 0: ± Wurzel gibt zwei Lösungen.' };
 const NUR_POS = (k) => ({ typ: 'nur-positive', text: `Auch die Zahl mit Minus passt: (${M}${k}) · (${M}${k}) = ${k * k}. Also zwei Lösungen.` });
 const NEGATIV = { typ: 'quadrat-negativ', text: 'Ein Quadrat ist nie negativ. Dann gibt es keine Lösung.' };
@@ -351,7 +359,7 @@ function qglForm(form, st, rng) {
     if (m === n || m === 0 || n === 0) return null;
     const rechnung = `(x${plus(-m)})(x${plus(-n)}) = 0`;
     const [l1, l2] = [m, n].sort((x, y) => x - y);
-    const vz = (z) => ({ typ: 'nullprodukt-vorzeichen', text: `x${plus(-z)} = 0 → x = ${zt(z)}. Das Vorzeichen dreht sich.` });
+    const vz = (z) => ({ typ: 'nullprodukt-vorzeichen', text: `(x${plus(-z)}) = 0 → x = ${zt(z)}. Das Vorzeichen in der Klammer dreht sich.` });
     return neu('qgleichung', ['nullprodukt', m, n], {
       ...basisG, typ: 'schritte', stufe: st, form, teilschritt: 'qgl.ausklammern@2', rechnung, frage: 'Löse die Gleichung.',
       schritte: [anzahlSchritt(2, 'qgl.ausklammern@2'), ...lsgSchritte(l1, l2, 'qgl.ausklammern@2', [{ wert: -l1, ...vz(l1) }], [{ wert: -l2, ...vz(l2) }])],
@@ -395,8 +403,8 @@ function qglForm(form, st, rng) {
     if (n > 0) {
       const w = Math.sqrt(D), vzP = (x) => [{ wert: form === 'pqrund' ? r2(-x) : glatt(-x), typ: 'pq-vorzeichen-p', text: `Vorne steht −p/2 = ${zt(-p / 2)}. Das Vorzeichen von p dreht sich.` }];
       if (form === 'pqrund') {
-        schritte.push({ text: 'x₁ (die kleinere) ≈', wert: r2(l1), rundenAuf: 2, teilschritt: ts, typische: [{ wert: r2(p / 2 - w), typ: 'pq-vorzeichen-p', text: `Vorne steht −p/2 = ${zt(-p / 2)}.` }] },
-          { text: 'x₂ (die größere) ≈', wert: r2(l2), rundenAuf: 2, teilschritt: ts, typische: [{ wert: r2(p / 2 + w), typ: 'pq-vorzeichen-p', text: `Vorne steht −p/2 = ${zt(-p / 2)}.` }] });
+        schritte.push({ text: 'x₁ (die kleinere) ≈', wert: r2(l1), rundenAuf: 2, teilschritt: ts, typische: [{ wert: r2(p / 2 - w), typ: 'pq-vorzeichen-p', text: `Vorne steht −p/2 = ${zt(-p / 2)}.` }, reihenfolgeTyp(r2(l1), r2(l2), r2(l2))] },
+          { text: 'x₂ (die größere) ≈', wert: r2(l2), rundenAuf: 2, teilschritt: ts, typische: [{ wert: r2(p / 2 + w), typ: 'pq-vorzeichen-p', text: `Vorne steht −p/2 = ${zt(-p / 2)}.` }, reihenfolgeTyp(r2(l1), r2(l2), r2(l1))] });
       } else schritte.push(...lsgSchritte(l1, l2, ts, vzP(l2), vzP(l1)));
     }
     const ergebnis = [{ ...anzahl, fehlerWahl: [0, 1, 2].map(i => i === n ? null : { typ: 'diskriminante', text: `Rechne die Diskriminante D = (p/2)² ${M} q aus. ${D_TIPP[n]}` }) }, ...schritte.slice(schritte.indexOf(anzahl) + 1).map(t => ({ ...t }))];
@@ -453,7 +461,7 @@ function qglForm(form, st, rng) {
         { text: 'x₁ · x₂ = q =', wert: q, teilschritt: 'qgl.vieta@1' },
         { text: 'Welche Zahlen sind die Lösungen?', optionen: reihen.map(i => pTxt(kand[i])), richtig: reihen.indexOf(0), zwei_versuche: true, teilschritt: 'qgl.vieta@1', fehlerWahl: reihen.map(i => fw[i] || null) }
       ],
-      ergebnis: [{ text: 'x₁ (die kleinere) =', wert: l1, teilschritt: 'qgl.vieta@1' }, { text: 'x₂ (die größere) =', wert: l2, teilschritt: 'qgl.vieta@1' }],
+      ergebnis: [{ text: 'x₁ (die kleinere) =', wert: l1, teilschritt: 'qgl.vieta@1', typische: lsgZusatz(l1, l2).x1 }, { text: 'x₂ (die größere) =', wert: l2, teilschritt: 'qgl.vieta@1', typische: lsgZusatz(l1, l2).x2 }],
       loesungsweg: [`x₁ + x₂ = ${zt(-p)}, x₁ · x₂ = ${zt(q)}`, `${kz(l1)} + ${kz(l2)} = ${zt(-p)} und ${kz(l1)} · ${kz(l2)} = ${zt(q)}`, Lmenge(l1, l2)],
       erklaerung: 'Zwei Zahlen suchen: zusammen −p, malgenommen q. Erst die Paare fürs Produkt, dann die Summe prüfen.'
     });

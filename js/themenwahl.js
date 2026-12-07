@@ -120,10 +120,22 @@ export function anteile(tw, heute, istBereit = bereit) {
 export function themaWaehlen(an, msHeute = {}, rng = Math.random) {
   const kand = an.filter(x => x.ist > 0);
   if (!kand.length) return null;
+  return themaWahl(an, msHeute, {}, rng).thema;
+}
+// Auftrag 81: mit Anzahl. Gibt { thema, grund: 'zeit' | 'anzahl', n, soll } zurück.
+export function themaWahl(an, msHeute = {}, nHeute = {}, rng = Math.random) {
+  const kand = an.filter(x => x.ist > 0);
+  if (!kand.length) return { thema: null, grund: null };
+  const nGes = kand.reduce((s, x) => s + (nHeute[x.thema] || 0), 0);
+  if (nGes >= ANZAHL_AB) {
+    let best = null, bf = 0;
+    for (const x of kand) { const soll = x.ist / 100 * nGes, n = nHeute[x.thema] || 0; if (n < soll / 2 && soll - n > bf) { bf = soll - n; best = { thema: x.thema, grund: 'anzahl', n, soll: Math.round(soll * 10) / 10 }; } }
+    if (best) return best;
+  }
   const ges = kand.reduce((s, x) => s + (msHeute[x.thema] || 0), 0) + 60000;
   let best = null, bw = -Infinity;
   for (const x of kand) { const w = x.ist / 100 * ges - (msHeute[x.thema] || 0) + rng() * 20000; if (w > bw) { bw = w; best = x.thema; } }
-  return best;
+  return { thema: best, grund: 'zeit' };
 }
 export function aktivSetzen(tw, liste, heute) {
   const alt = Object.fromEntries(tw.aktiv.map(a => [a.thema, a.seit]));
@@ -203,23 +215,63 @@ export function c3Schritte(D, tw) {
 // ---------- Etappen (D3) ----------
 // Etappe sitzt: mindestens min Aufgaben in der Etappe, an mindestens tage Tagen, von den letzten 10 mindestens 8 im 1. Versuch
 export function etappeVon(tw, t) { return (tw.etappen[t] && tw.etappen[t].nr) || 1; }
+const etappeNeu = (nr, heute, extra = {}) => ({ nr, seit: heute, erg: [], tage: [], n: 0, ms: 0, erste: null, ...extra });
+// Auftrag 81: schneller Aufstieg aus Etappe 1 (heute mindestens 10 Aufgaben, mindestens 9 im 1. Versuch → „2 Tage“ gilt als erfüllt);
+// Rückweg: in einer neuen Etappe von den ersten 10 Aufgaben weniger als 6 im 1. Versuch → eine Etappe zurück.
+export const SCHNELL = { n: 10, erst: 9 }, ZURUECK = { n: 10, erst: 6 };
 export function etappeBuchen(tw, t, erst, heute, { min = 0, tage = 1 } = {}, ms = 0) {
-  const e = tw.etappen[t] || (tw.etappen[t] = { nr: 1, seit: heute, erg: [], tage: [], n: 0, ms: 0, erste: null });
+  const e = tw.etappen[t] || (tw.etappen[t] = etappeNeu(1, heute));
   e.n++; e.erg = [...e.erg, erst ? 1 : 0].slice(-10); e.ms = (e.ms || 0) + Math.min(ms, 600000);
   if (!e.tage.includes(heute)) e.tage.push(heute);
+  if (!e.heute || e.heute.tag !== heute) e.heute = { tag: heute, n: 0, erst: 0 };
+  e.heute.n++; if (erst) e.heute.erst++;
   if (!e.erste) e.erste = Date.now();
   e.letzte = Date.now();
+  if (e.nr > 1 && e.n === ZURUECK.n && e.erg.filter(Boolean).length < ZURUECK.erst) {
+    const von = e.nr;
+    tw.etappen[t] = etappeNeu(von - 1, heute, { zurueck: heute });
+    return { thema: t, von, nach: von - 1, grund: 'zurueck' };
+  }
   if (e.nr >= ETAPPEN) return null;
-  if (e.n >= min && e.tage.length >= tage && e.erg.length >= 10 && e.erg.filter(Boolean).length >= 8) {
+  const schnell = e.nr === 1 && e.heute.n >= SCHNELL.n && e.heute.erst >= SCHNELL.erst;
+  if (e.n >= min && (e.tage.length >= tage || schnell) && e.erg.length >= 10 && e.erg.filter(Boolean).length >= 8) {
     const dauer = e.letzte - e.erste;
     const alt = tw.best.etappeMs[t]; if (!alt || dauer < alt) tw.best.etappeMs[t] = dauer;
     const von = e.nr;
-    tw.etappen[t] = { nr: von + 1, seit: heute, erg: [], tage: [], n: 0, ms: 0, erste: null };
-    return { thema: t, von, nach: von + 1 };
+    tw.etappen[t] = etappeNeu(von + 1, heute);
+    return { thema: t, von, nach: von + 1, grund: e.tage.length >= tage ? 'themenwahl' : 'schnell' };
   }
   return null;
 }
+// Auftrag 81: passende Etappe zu Beginn. Ein neu aktives Thema (noch keine Etappe oder weniger als 10 Aufgaben darin) startet in Etappe 2,
+// wenn alle Teilschritte mit Stufe 1 „sitzt“ haben (auch aus der Einschätzung) oder sein Schnell-Check bestanden ist.
+export function schritteEtappe1(D, t) { return D && D.T[t] ? D.T[t].schritte.filter(x => (x.stufen || []).some(st => st.s === 1)).map(x => x.id) : []; }
+export function startEtappe(D, tw, t, heute, { kcBestanden = false } = {}) {
+  if (etappeVon(tw, t) !== 1) return null;
+  const e = tw.etappen[t];
+  if (e && (e.n || 0) >= 10) return null;
+  let grund = null;
+  if (kcBestanden) grund = 'schnell';
+  else if (!e || !e.n) { const ids = schritteEtappe1(D, t); if (ids.length && ids.every(id => standVon(tw, id) === 'sitzt')) grund = 'start_sitzt'; }
+  if (!grund) return null;
+  tw.etappen[t] = etappeNeu(2, heute);
+  return { thema: t, von: 1, nach: 2, grund };
+}
+// Einmalig (Auftrag 81, 7.12.): qfkt und potenz auf Etappe 2 (am 7.12. über 90 % im 1. Versuch)
+export const EINMALIG_81 = ['qfkt', 'potenz'];
+export function einmalig81(tw, heute) {
+  if (tw.a81) return [];
+  tw.a81 = heute;
+  if (!Object.keys(tw.tage || {}).some(d => d <= '2026-12-07')) return [];   // nur, wer am 7.12. schon geübt hat
+  const out = [];
+  for (const t of EINMALIG_81) if (etappeVon(tw, t) === 1) { tw.etappen[t] = etappeNeu(2, heute); out.push({ thema: t, von: 1, nach: 2, grund: 'schnell', einmalig: true }); }
+  return out;
+}
 
+// ---------- Ausgleich (Auftrag 81) ----------
+// Je Aufgabe zählen höchstens 3 Minuten für den Ausgleich nach Zeit. Dazu: Liegt ein Thema nach Anzahl der Aufgaben heute
+// unter der Hälfte seines Anteils, kommt es als Nächstes dran (ab 6 Aufgaben heute).
+export const AUSGLEICH_MS = 180000, ANZAHL_AB = 6;
 // ---------- Tagesringe, Woche, Kalender (E1, E2, E8) ----------
 export function tagVon(tw, d) { return tw.tage[d] || (tw.tage[d] = { ms: 0, n: 0, erst: 0, zweit: 0, tiefe: 0, neu: [], knobel: 0, knobelOhne: 0, themen: {} }); }
 // Eine fertige Aufgabe buchen. info: { thema (Liste), ms, ergebnis, stufe, knobelOhne, neu: [teilschritte] }

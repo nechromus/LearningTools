@@ -881,6 +881,8 @@ mark.zahl-mark { background: #F6D26A; color: inherit; border-radius: 4px; paddin
 .etappe-feier { display: flex; align-items: center; gap: 12px; background: #2A2236; color: #F1ECE4; border-radius: 16px; padding: 12px 14px; margin: 6px 0 10px; border-left: 8px solid #C9A0DC; animation: feier-ein .6s ease-out; }
 .etappe-feier b { display: block; color: #FFCC99; font-size: 19px; }
 .etappe-feier small { color: #A9A9C2; }
+.etappe-feier.ruhig { background: #26303A; border-left-color: #7FA7B8; animation: none; }
+.etappe-feier.ruhig b { color: #E6EEF2; font-size: 17px; }
 .ef-stern { font-size: 34px; color: #F2D27A; animation: feier-stern 1.6s ease-in-out 2; }
 @keyframes feier-ein { from { transform: scale(.9); opacity: 0; } to { transform: none; opacity: 1; } }
 @keyframes feier-stern { 50% { transform: rotate(180deg) scale(1.3); } }

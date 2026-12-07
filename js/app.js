@@ -42,7 +42,7 @@ import { allesNeuLaden } from './neuladen.js';
 import * as TW from './themenwahl.js';
 import * as TWU from './themenwahl-ui.js';
 
-export const APP_VERSION = '2.67.2';
+export const APP_VERSION = '2.68.0';
 // Messpunkte Ladezeit (21.11.): Start, Hochladen, Abschicken, Formelsammlung. Testgeräte laden keine Messung hoch.
 M.init({ app: 'mathe', version: APP_VERSION });
 
@@ -1964,6 +1964,8 @@ function twLaden() {
       TWD = TW.datenVon(t);
       KC = (k.aufgaben || []).filter(a => a.zweck === 'kurzpruefung' && a.teilschritt);
       S.tw = TW.norm(S.tw, (S.twRegeln || {}).vorbelegung || {}, TWD);
+      // Auftrag 81 (einmalig): qfkt und potenz auf Etappe 2
+      if (!S.tw.a81) { for (const x of TW.einmalig81(S.tw, L.tagKey())) protokoll(S, 'etappe_neu', x); TW.geaendert(S.tw); sichern(); }
       // 24.11.: Klassenarbeit mit dem Datum des Eintragens (iPhone setzt beim Antippen heute ein) war nie gemeint
       const kaAlt = S.tw.klassenarbeiten.filter(k => k.rueckmeldung == null && k.eingetragen && k.datum <= L.tagKey(new Date(k.eingetragen)));
       if (kaAlt.length) {
@@ -1997,10 +1999,16 @@ function twWaehle() {
   // C3: etwa jede 5. Aufgabe aus einer wackelnden oder offenen Voraussetzung („trotzdem starten“)
   const c3 = TW.c3Schritte(TWD, z);
   if (c3.length && S.verlauf.zaehler % 5 === 4) { const a = twAufgabeSchritt(c3); if (a) return { aufgabe: a, wdh: 0, paket: null }; }
+  // Auftrag 81: neu aktives Thema, dessen Teilschritte der Etappe 1 alle sitzen → gleich Etappe 2
+  for (const x of z.aktiv) { const r = TW.startEtappe(TWD, z, x.thema, L.tagKey()); if (r) { protokoll(S, 'etappe_neu', r); TW.geaendert(z); } }
   const an = TW.anteile(z, L.tagKey(), twBereit);
-  let t = TW.themaWaehlen(an, heuteTag().twMs || {});
+  const tg = heuteTag();
+  const w = TW.themaWahl(an, tg.twMs || {}, tg.twN || {});
+  let t = w.thema;
+  if (w.grund === 'anzahl') protokoll(S, 'tw_ausgleich', { thema: t, grund: 'anzahl', n: w.n, soll: w.soll });
   if (!t) t = Object.keys(TW.UEBEN).find(x => ['neu', 'wiederholen', 'pruefen'].includes(z.wahl[x])) || 'umstellen';
   const a = twAufgabeThema(t) || twAufgabeThema('umstellen');
+  if (a && a.tw && w.grund) a.tw = { ...a.tw, grund: w.grund };
   return { aufgabe: a, wdh: 0, paket: null };
 }
 // Aufgabe aus einem Thema: Baukasten (Stufe höchstens die Etappe) oder Pool-Aufgabe des Themas
@@ -2044,6 +2052,9 @@ function twNachAufgabe(a, ergebnis, ms) {
     if (z.kc.idx >= z.kc.ids.length) {
       const r = TW.kurzcheckAuswerten(z, z.kc.erg, heute);
       for (const x of r.aenderungen) protokoll(S, 'teilschritt_stand', x);
+      // Auftrag 81: Schnell-Check bestanden (alle Teilschritte sitzen) → das Thema startet in Etappe 2
+      const vals = Object.values(r.ergebnis);
+      if (z.kc.thema && vals.length && vals.every(v => v === 'sitzt')) { const se = TW.startEtappe(TWD, z, z.kc.thema, heute, { kcBestanden: true }); if (se) protokoll(S, 'etappe_neu', se); }
       z.kcGemacht = (z.kcGemacht || 0) + 1;
       z.kcErgebnis = { thema: z.kc.thema, art: z.kc.art, ergebnis: r.ergebnis, n: z.kc.ids.length, ms: Date.now() - z.kc.start, angenommen: null };
       z.kc = null;
@@ -2057,13 +2068,14 @@ function twNachAufgabe(a, ergebnis, ms) {
     if (a.tw.zweck === 'thema' && a.tw.thema) {
       const reg = S.twRegeln || {};
       const et = TW.etappeBuchen(z, a.tw.thema, erst, heute, { min: reg.etappe_min_aufgaben || 0, tage: reg.etappe_min_tage || 1 }, ms);
-      if (et) { protokoll(S, 'etappe_neu', { thema: et.thema, von: et.von, nach: et.nach, grund: 'themenwahl' }); feier.push({ paket: et.thema, name: (TWD.T[et.thema] || {}).name || et.thema, nr: et.nach, von: et.von, anzahl: TW.ETAPPEN, etappeName: twEtappeText(et.thema, et.nach) }); }
+      if (et) { protokoll(S, 'etappe_neu', { thema: et.thema, von: et.von, nach: et.nach, grund: et.grund || 'themenwahl' }); feier.push({ paket: et.thema, name: (TWD.T[et.thema] || {}).name || et.thema, nr: et.nach, von: et.von, anzahl: TW.ETAPPEN, etappeName: twEtappeText(et.thema, et.nach), zurueck: et.grund === 'zurueck' }); }
     }
   }
   const knobel = a.modus === 'knobeln';
   TW.tagBuchen(z, heute, { thema: a.tw.zweck === 'kc' ? null : a.tw.thema, ms, ergebnis, stufe: a.stufe, knobel, knobelOhne: knobel && !A.schritteAn, neu: neuListe });
   const tg = heuteTag(); tg.twMs = tg.twMs || {};
-  if (a.tw.thema && a.tw.zweck === 'thema') tg.twMs[a.tw.thema] = (tg.twMs[a.tw.thema] || 0) + Math.min(ms, 600000);
+  // Auftrag 81: für den Ausgleich zählt eine Aufgabe höchstens 3 Minuten; dazu die Anzahl je Thema
+  if (a.tw.thema && a.tw.zweck === 'thema') { tg.twMs[a.tw.thema] = (tg.twMs[a.tw.thema] || 0) + Math.min(ms, TW.AUSGLEICH_MS); tg.twN = tg.twN || {}; tg.twN[a.tw.thema] = (tg.twN[a.tw.thema] || 0) + 1; }
   TW.geaendert(z);
   return feier;
 }
@@ -2722,7 +2734,7 @@ function startInfoVon(A, extra = {}) {
   // LK-095: oberster Teilschritt der Aufgabe schon beim Start (wie aufgabe_ende.teilschritt)
   const ts = L.teilschrittAufgabe(aufgabe) || (aufgabe.tw ? TW.teilschrittFuer(aufgabe) : null);
   if (ts) startInfo.teilschritt = ts;
-  if (aufgabe.tw) { startInfo.tw_thema = aufgabe.tw.thema; startInfo.tw_zweck = aufgabe.tw.zweck; if (aufgabe.niveau) startInfo.niveau = aufgabe.niveau; if (aufgabe.zweck) startInfo.zweck = aufgabe.zweck; }
+  if (aufgabe.tw) { startInfo.tw_thema = aufgabe.tw.thema; startInfo.tw_zweck = aufgabe.tw.zweck; if (aufgabe.tw.grund) startInfo.tw_grund = aufgabe.tw.grund; if (aufgabe.niveau) startInfo.niveau = aufgabe.niveau; if (aufgabe.zweck) startInfo.zweck = aufgabe.zweck; }
   return startInfo;
 }
 function darstellungVon(A) {
@@ -4327,7 +4339,7 @@ function ergebnisHtml() {
     zeit += `<p class="voll-hinweis"><b>Die Spielzeit im Schrein ist für heute voll.</b><br>${bzRest > 0 ? `Du kannst noch ${BS.minText(bzRest)} Bildschirmzeit verdienen.` : 'Runensplitter gibt es weiter.'}</p>`;
   }
   if (A.wp > 0) zeit = `<div class="wp-gewinn"><span class="sz-punkte">◆ +${A.wp} WP</span><small>Wissenspunkte · jetzt ${SZ.wissenVon(S.wissen).stand}</small></div>` + zeit;
-  if ((A.neueEtappe || []).length) zeit = A.neueEtappe.map(n => `<div class="etappe-feier"><div class="ef-stern" aria-hidden="true">✦</div><div><b>Neue Etappe freigeschaltet!</b><small>${esc(n.name)} · Etappe ${n.nr} von ${n.anzahl}: ${mathe(n.etappeName)}</small></div></div>`).join('') + zeit;
+  if ((A.neueEtappe || []).length) zeit = A.neueEtappe.map(n => n.zurueck ? `<div class="etappe-feier ruhig"><div><b>Wir festigen erst noch Etappe ${n.nr}.</b><small>${esc(n.name)}</small></div></div>` : `<div class="etappe-feier"><div class="ef-stern" aria-hidden="true">✦</div><div><b>Neue Etappe freigeschaltet!</b><small>${esc(n.name)} · Etappe ${n.nr} von ${n.anzahl}: ${mathe(n.etappeName)}</small></div></div>`).join('') + zeit;
   if (A.kopf) zeit = `<div class="kopf-bonus">${kopfSymbol(44)}<div><b>Im Kopf gerechnet!</b><small>Ohne Taschenrechner. Das ist stark.</small></div></div>` + zeit;
   let strafe = '';
 
