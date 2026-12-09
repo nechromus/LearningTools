@@ -1644,8 +1644,10 @@ export function twRegelnNorm(w) {
   };
 }
 
-export function fernAnwenden(z, datei) {
-  const alt = (z.fern && z.fern.version) || 0;
+// app = Version der Übungs-App (Auftrag 82): Hat eine ältere App-Version die Datei angewendet, wendet die neue sie noch einmal an.
+// Sonst blieben Werte weg, die die ältere Version noch nicht kannte (6.12.: Version 85 kam mit 2.66.1 an, freigaben.einheiten fehlte).
+export function fernAnwenden(z, datei, app = null) {
+  const alt = (z.fern && z.fern.version && (!app || z.fern.app === app)) ? z.fern.version : 0;
   if (!datei || typeof datei !== 'object' || !(Number(datei.version) > alt)) return null;
   const w = datei.werte || {};
   const geaendert = [];
@@ -1772,7 +1774,7 @@ export function fernAnwenden(z, datei) {
     z.splitter = splitterVon(z.splitter);
     if (fernSplitter(z.splitter, w.splitter).length) geaendert.push('splitter');
   }
-  z.fern = { ...(z.fern || {}), version: Number(datei.version), geaendert: datei.geaendert || null, angewendet: new Date().toISOString() };
+  z.fern = { ...(z.fern || {}), version: Number(datei.version), geaendert: datei.geaendert || null, angewendet: new Date().toISOString(), ...(app ? { app } : {}) };
   return geaendert;
 }
 

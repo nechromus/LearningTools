@@ -42,7 +42,7 @@ import { allesNeuLaden } from './neuladen.js';
 import * as TW from './themenwahl.js';
 import * as TWU from './themenwahl-ui.js';
 
-export const APP_VERSION = '2.68.0';
+export const APP_VERSION = '2.68.1';
 // Messpunkte Ladezeit (21.11.): Start, Hochladen, Abschicken, Formelsammlung. Testgeräte laden keine Messung hoch.
 M.init({ app: 'mathe', version: APP_VERSION });
 
@@ -491,8 +491,9 @@ async function fernHolen(erzwingen = false) {
   try {
     const datei = await U.dateiLesen(u, `daten/${fernOrdner()}/einstellungen.json`);
     S.fern = { ...S.fern, geholt: new Date().toISOString(), fehler: null };
-    geaendert = L.fernAnwenden(S, datei);
-    if (geaendert) protokoll(S, 'fern_einstellungen', { version: S.fern.version, geaendert });
+    const vorher = { version: (S.fern && S.fern.version) || 0, app: (S.fern && S.fern.app) || null };
+    geaendert = L.fernAnwenden(S, datei, APP_VERSION);
+    if (geaendert) protokoll(S, 'fern_einstellungen', { version: S.fern.version, geaendert, ...(vorher.version === S.fern.version ? { nochmal: true, app_vorher: vorher.app } : {}) });
     fsLaden();
   } catch (e) {
     S.fern = { ...S.fern, fehler: e.message || 'Unbekannter Fehler' };
@@ -2180,7 +2181,7 @@ async function startSenden() {
       const neu = LP.startInDatei(alt, id);
       if (neu) {
         await U.dateiSchreiben(u, pfad, JSON.stringify(neu, null, 1), `Einstellungen für ${fernOrdner()} (Version ${neu.version}): Paket ${id} gestartet`);
-        L.fernAnwenden(S, neu);
+        L.fernAnwenden(S, neu, APP_VERSION);
       }
       S.startOffen = S.startOffen.filter(x => x !== id);
       sichern();
