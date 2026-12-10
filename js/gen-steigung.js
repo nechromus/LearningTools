@@ -113,7 +113,7 @@ function p2h(rng, geschichte, km) {
     const ts = km ? 'trigo.steigung@3' : 'trigo.steigung@2';
     return neu([km ? 'km' : 'p2h', 'p2h', p, L, ...(ort ? [ort] : [])], {
       form: km ? 'km' : 'p2h', stufe: km ? 3 : 2, teilschritt: ts, ...(ort ? { geschichte: true } : {}),
-      frage: `${ort ? RAHMEN[ort] + ' ' + DING[ort] : 'Eine Straße'} hat ${p} % Steigung. Waagerecht ist sie ${Lt} lang. Wie viele Meter geht es hoch?`,
+      frage: `${ort ? RAHMEN[ort] + ' ' + DING[ort] : 'Eine Straße'} hat ${p} % Steigung. Waagerecht gemessen sind es ${Lt}. Wie viele Meter geht es hoch?`,
       bild: { form: 'steigung', waag: Lt, hoch: '?', prozent: `${p} %` },
       schritte: [...vor, { text: 'Höhe = waagerecht · p : 100 =', wert: H, genau: H, stellen: 2, einheit: 'm', teilschritt: ts, steig: { art: 'h', p, L, ...(km ? { km: true } : {}) } }],
       loesungsweg: [...(km ? [`${zt(L / 1000)} km = ${zt(L)} m`] : []), `${zt(L)} · ${p} : 100 = ${zt(H)}`, `Höhe = ${zt(H)} m`],
