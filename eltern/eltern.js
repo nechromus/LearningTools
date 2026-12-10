@@ -32,7 +32,7 @@ import * as EN from '../lesen/entscheidung.js';
 import { allesNeuLaden } from '../js/neuladen.js';
 import * as TWE from './themenwahl-eltern.js';
 
-export const ELTERN_VERSION = '1.84.2';
+export const ELTERN_VERSION = '1.85.0';
 const KEY = 'eltern-v1';
 const MIN_APP = '1.4.0'; // ab dieser Version übernimmt die Übungs-App Einstellungen aus der Ferne
 
@@ -112,15 +112,18 @@ const ordnerVonName = (n) => (String(n || '').toLowerCase().replace(/ä/g, 'ae')
 // ---------- Daten laden ----------
 
 async function grunddatenLaden() {
-  const [pool, hw] = await Promise.all([
+  // alle vier zugleich (10.12., Ladezeit; vorher Logbuch und Archiv nacheinander)
+  const [pool, hw, logbuch, archiv] = await Promise.all([
     fetch('../data/aufgaben.json', { cache: 'no-cache' }).then(r => r.json()).catch(() => ({ aufgaben: [] })),
-    fetch('../data/hinweise.json', { cache: 'no-cache' }).then(r => r.json()).catch(() => ({ hinweise: [] }))
+    fetch('../data/hinweise.json', { cache: 'no-cache' }).then(r => r.json()).catch(() => ({ hinweise: [] })),
+    fetch('../data/logbuch.json', { cache: 'no-cache' }).then(r => r.json()).then(d => d.eintraege || []).catch(() => []),
+    fetch('../data/wissensarchiv.json', { cache: 'no-cache' }).then(r => r.json()).then(d => Object.fromEntries((d.eintraege || []).map(e => [e.id, e.titel]))).catch(() => ({}))
   ]);
   D.pool = new Map((pool.aufgaben || []).map(a => [a.id, a]));
   D.hinweise = Object.fromEntries((hw.hinweise || []).map(h => [h.id, h.titel]));
   // Logbuch-Einträge: Etappen ohne geschriebenen Eintrag sind „kommt bald“
-  D.logbuch = await fetch('../data/logbuch.json', { cache: 'no-cache' }).then(r => r.json()).then(d => d.eintraege || []).catch(() => []);
-  D.archiv = await fetch('../data/wissensarchiv.json', { cache: 'no-cache' }).then(r => r.json()).then(d => Object.fromEntries((d.eintraege || []).map(e => [e.id, e.titel]))).catch(() => ({}));
+  D.logbuch = logbuch;
+  D.archiv = archiv;
 }
 
 async function nutzerLaden() {
@@ -166,6 +169,9 @@ async function datenLaden() {
   const behalten = new Set();
   const proGeraet = {}, staende = [];
   // Geräte-Ordner frisch lesen (es können neue dazugekommen sein)
+  const eEinst = M.etappe('einstellungen');
+  const einstP = Promise.all([RB.datei(C, `daten/${n.ordner}/einstellungen.json`), RB.datei(C, `daten/${n.ordner}/schluessel.json`).catch(() => null)])
+    .finally(eEinst);   // zugleich mit den Tagen (10.12., Ladezeit)
   const eTage = M.etappe('tage');
   const geraete = (await RB.ordner(C, `daten/${n.ordner}`)).filter(x => x.type === 'dir');
   const kennung = [];
@@ -185,10 +191,7 @@ async function datenLaden() {
     try { for (const req of await cache.keys()) if (req.url.includes(`/daten/${n.ordner}/`) && !behalten.has(req.url)) await cache.delete(req); } catch (e) { /* egal */ }
   }
   eTage();
-  const eEinst = M.etappe('einstellungen');
-  const einst = await RB.datei(C, `daten/${n.ordner}/einstellungen.json`);
-  const schluessel = await RB.datei(C, `daten/${n.ordner}/schluessel.json`).catch(() => null);
-  eEinst();
+  const [einst, schluessel] = await einstP;
   const eRechnen = M.etappe('tage_rechnen');
   staende.sort((a, b) => (a.stand.stand || '') < (b.stand.stand || '') ? 1 : -1);
   // Teil-Lösung rückwirkend ab 17.10. (Auftrag 37): nur im Speicher, nur mit Schalter „Teil-Lösung getrennt werten“
@@ -256,18 +259,42 @@ async function allesLaden({ nutzerliste = false } = {}) {
   laedt = true; D.fehler = null;
   M.lauf('neu_laden');
   zeichne();
+  let frisch = null;
   try {
-    if (!D.pool.size) { const e = M.etappe('grunddaten'); await grunddatenLaden(); e(); }
-    { const e = M.etappe('liste'); await RB.auffrischen(C); e(); }   // eine Liste aller Dateien statt vieler Ordner-Abfragen
+    // Grunddaten (App-Dateien) und Dateiliste zugleich (10.12., Ladezeit)
+    const grund = D.pool.size ? null : (async () => { const e = M.etappe('grunddaten'); await grunddatenLaden(); e(); })();
+    // Schneller Start: Beim ersten Laden zeichnet die Übersicht mit der gespeicherten Liste; die frische Liste kommt danach.
+    if (!nutzerliste && await RB.ausSpeicherLaden()) {
+      const e = M.etappe('liste_speicher'); e();
+      const ordner = C.nutzer;
+      frisch = { ordner, vorher: RB.fingerabdruck([`daten/${ordner}/`, 'pakete/'], FP_OHNE(ordner)), p: RB.auffrischen(C) };
+    } else { const e = M.etappe('liste'); await RB.auffrischen(C); e(); }   // eine Liste aller Dateien statt vieler Ordner-Abfragen
     if (nutzerliste || !D.nutzer) { const e = M.etappe('kinder'); await nutzerLaden(); e(); }
-    await Promise.all([datenLaden(), (async () => { const e = M.etappe('pakete'); await paketeLaden(); e(); })()]);
+    await Promise.all([grund, datenLaden(), (async () => { const e = M.etappe('pakete'); await paketeLaden(); e(); })()]);
   } catch (e) {
     D.fehler = e.message || 'Laden hat nicht geklappt.';
   }
   laedt = false;
   zeichne();
   M.sichtbar();
+  if (frisch) await nachFrischerListe(frisch);
   ticketsPruefen();
+}
+
+// Nach dem schnellen Start: Hat die frische Liste andere Daten des Kindes oder andere Pakete, wird still neu geladen.
+const FP_OHNE = (o) => [`daten/${o}/boegen/`, `daten/${o}/lesen/`, `daten/${o}/messung/`, `daten/${o}/live.json`];
+async function nachFrischerListe({ ordner, vorher, p }) {
+  const e = M.etappe('liste_neu');
+  const ok = await p;
+  e();
+  if (!ok || laedt || C.nutzer !== ordner) return;
+  if (RB.fingerabdruck([`daten/${ordner}/`, 'pakete/'], FP_OHNE(ordner)) === vorher) return;
+  laedt = true;
+  const e2 = M.etappe('nachladen');
+  try { await Promise.all([datenLaden(), paketeLaden()]); } catch (x) { /* bleibt beim gezeigten Stand */ }
+  e2();
+  laedt = false;
+  zeichne();
 }
 
 const neuesterStand = () => D.daten && D.daten.staende[0] ? D.daten.staende[0].stand : null;

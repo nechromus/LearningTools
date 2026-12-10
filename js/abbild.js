@@ -7,10 +7,13 @@ import * as M from './messung.js';
 
 const CACHE = 'daten-blob-v1';
 const KEY = (sha) => `https://abbild.local/${sha}`;
-let baum = null, geholt = 0, laeuft = null, aufgeraeumt = false;
+const BAUM_KEY = 'https://abbild.local/__liste';   // letzte Liste, für den schnellen Start (10.12.)
+let baum = null, geholt = 0, laeuft = null, aufgeraeumt = false, gespeichert = false;
 const veraltet = new Set();
 
 export const da = () => !!baum;
+// true, solange die Liste aus dem Speicher stammt (noch nicht frisch vom Server)
+export const ausDemSpeicher = () => !!baum && gespeichert;
 export const alter = () => (baum ? Date.now() - geholt : Infinity);
 
 // Liste holen (höchstens alle maxAlter ms). Gibt true zurück, wenn eine Liste da ist.
@@ -18,14 +21,44 @@ export async function auffrischen(cfg, { maxAlter = 0 } = {}) {
   if (baum && Date.now() - geholt <= maxAlter) return true;
   if (laeuft) return laeuft;
   laeuft = (async () => {
-    try { baum = await U.baumLesen(cfg); geholt = Date.now(); veraltet.clear(); aufraeumen(); return true; }
+    try { baum = await U.baumLesen(cfg); geholt = Date.now(); gespeichert = false; veraltet.clear(); aufraeumen(); listeSichern(); return true; }
     catch (e) { baum = null; return false; }
     finally { laeuft = null; }
   })();
   return laeuft;
 }
 export function vergessen(pfad) { veraltet.add(pfad); }
-export function leeren() { baum = null; veraltet.clear(); }
+export function leeren() { baum = null; gespeichert = false; veraltet.clear(); }
+
+// Schneller Start (10.12., Ladezeit): Die letzte Liste liegt im Speicher. Die Übersicht zeichnet sofort damit,
+// die frische Liste kommt danach (auffrischen). Gibt true zurück, wenn eine gespeicherte Liste geladen wurde.
+export async function ausSpeicherLaden() {
+  if (baum) return false;
+  try {
+    const cache = await caches.open(CACHE);
+    const hit = await cache.match(BAUM_KEY);
+    if (!hit) return false;
+    const j = await hit.json();
+    if (!j || !Array.isArray(j.e) || baum) return false;
+    baum = new Map(j.e.map(([p, sha, size, t]) => [p, { sha, size, type: t === 't' ? 'tree' : 'blob' }]));
+    geholt = 0; gespeichert = true; veraltet.clear();   // geholt 0: jede Frage nach dem Alter holt neu
+    return true;
+  } catch (e) { return false; }
+}
+async function listeSichern() {
+  try {
+    const e = [...baum].map(([p, x]) => [p, x.sha, x.size, x.type === 'tree' ? 't' : 'b']);
+    const cache = await caches.open(CACHE);
+    await cache.put(BAUM_KEY, new Response(JSON.stringify({ t: Date.now(), e }), { headers: { 'Content-Type': 'application/json' } }));
+  } catch (e) { /* voll: egal */ }
+}
+// Fingerabdruck aller Dateien unter den Präfixen (ohne die ausgenommenen): ändert er sich, sind neue Daten da
+export function fingerabdruck(praefixe, ohne = []) {
+  if (!baum) return '';
+  const teile = [];
+  for (const [p, e] of baum) if (e.type === 'blob' && praefixe.some(x => p.startsWith(x)) && !ohne.some(x => p.startsWith(x))) teile.push(p + ':' + e.sha);
+  return teile.sort().join('|');
+}
 
 // undefined = unbekannt (direkt lesen), null = gibt es nicht, sonst Eintrag
 function eintrag(pfad) {
@@ -80,6 +113,6 @@ async function aufraeumen() {
   try {
     const shas = new Set([...baum.values()].map(e => e.sha));
     const cache = await caches.open(CACHE);
-    for (const req of await cache.keys()) if (!shas.has(req.url.split('/').pop())) await cache.delete(req);
+    for (const req of await cache.keys()) if (req.url !== BAUM_KEY && !shas.has(req.url.split('/').pop())) await cache.delete(req);
   } catch (e) { /* egal */ }
 }
