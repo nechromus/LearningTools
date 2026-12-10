@@ -145,7 +145,7 @@ export function erkenneWahlFehler(aufgabe, teil, gewaehlt) {
   return null;
 }
 // Trigonometrie (Auftrag 55, 69): Kosinus, Sinus, Tangens
-export const TRIG_THEMEN = ['kosinus', 'sinus', 'tangens', 'trig-mix', 'trig-weg'];
+export const TRIG_THEMEN = ['kosinus', 'sinus', 'tangens', 'trig-mix', 'trig-weg', 'steigung'];   // Auftrag 83: Steigung (Rechner mit 2nd sin cos tan, kein Kopf-Bonus, Lesezeit)
 export const istTrig = (a) => !!(a && TRIG_THEMEN.includes(a.thema));
 // Lösungsweg (trig-weg, 22.11.): Fehlerart der gewählten Zeile → Fehlertyp und kurzer Tipp
 // Auftrag 73: x unten, aber mal gerechnet/gewählt
@@ -322,6 +322,67 @@ export function erkenneMerkFehler(aufgabe, label, eingabeText) {
   if ((/^G\b/.test(label || '') && gleich(p.wert, gp[1])) || (/^p\b/.test(label || '') && gleich(p.wert, gp[0]))) return PF_VERTAUSCHT;
   return null;
 }
+// ---------- Steigung (Auftrag 83) ----------
+// teil.steig: { art: 'p' (Prozent), 'r' (tan α = p : 100), 'w' (Winkel über tan⁻¹), 'ws' (Winkel über sin⁻¹, Länge schräg), 'h' (Höhe), 'm' (km → m) }
+const KGr = Math.PI / 180;
+const sz = (x, k = null) => (k != null ? (Math.round(x * 10 ** k) / 10 ** k).toFixed(k) : String(Math.round(x * 1e6) / 1e6)).replace('.', ',');
+export function steigungFehler(teil, w, eingabeText = '') {
+  const s = teil.steig, ziel = teil.wert, genau = teil.genau != null ? teil.genau : ziel;
+  const nah = (x, rel = 0.004, abs = 0.0006) => Number.isFinite(x) && Math.abs(w - x) <= Math.max(Math.abs(x) * rel, abs);
+  if (nah(genau, 1e-9, 1e-9) || (teil.stellen != null && Math.abs(w - ziel) < 1e-9)) return null;
+  const tg = (g) => Math.tan(g * KGr), atg = (x) => Math.atan(x) / KGr, asg = (x) => Math.asin(x) / KGr;
+  const ohne = { typ: 'steigung-ohne-100', text: 'Prozent heißt: mal 100.' };
+  const kmTipp = { typ: 'steigung-km', text: '1 km = 1000 m. Rechne erst die km in m um.' };
+  const abgeschn = () => { const k = (String(eingabeText).split(/[,.]/)[1] || '').length; if (k < 1) return false; const ab = Math.trunc(genau * 10 ** k + 1e-9) / 10 ** k, r = Math.round(genau * 10 ** k) / 10 ** k; return Math.abs(ab - r) > 1e-9 && Math.abs(w - ab) < 1e-9; };
+  if (s.art === 'p') {
+    const r = s.H != null ? s.H / s.L : tg(s.g);
+    if (nah(r)) return ohne;
+    if (s.H != null && (nah(s.L / s.H * 100) || nah(s.L / s.H))) return { typ: 'steigung-kehrwert', text: `Die Höhe steht oben: ${sz(s.H)} : ${sz(s.L)} · 100.` };
+    if (s.km && (nah(r * 100000) || nah(r * 100 / 1000) || nah(r * 100000 / 100))) return kmTipp;
+    if (s.g != null && nah(s.g, 0, 1e-9)) return { typ: 'steigung-prozent-als-winkel', text: `${s.g}° sind nicht ${s.g} %. Rechne tan ${s.g}° · 100.` };
+    if (s.H != null) {
+      const gr = Math.round(atg(r) * 10) / 10, ueber = tg(gr) * 100;
+      if (Math.abs(ueber - r * 100) > 0.006 && (nah(ueber, 0.0005, 0.006) || Math.abs(w - Math.round(ueber * 10) / 10) < 1e-9)) return { typ: 'steigung-gerundeter-winkel', text: `Rechne direkt: Höhe : waagerecht · 100 = ${sz(s.H)} : ${sz(s.L)} · 100.` };
+      if (nah(atg(r), 0.003, 0.06)) return { typ: 'steigung-prozent-als-winkel', text: 'Das ist der Winkel in Grad. Gefragt sind Prozent: Höhe : waagerecht · 100.' };
+    }
+    if (abgeschn()) return { typ: 'trig-abgeschnitten', text: 'Runden, nicht abschneiden: Schau auf die nächste Ziffer.' };
+    return null;
+  }
+  if (s.art === 'r') {
+    if (nah(s.p, 0, 1e-9)) return { typ: 'steigung-prozent-in-tan', text: `tan α = ${s.p} : 100 = ${sz(s.p / 100)}.` };
+    if (nah(tg(s.p)) || nah(atg(s.p / 100), 0.003, 0.06)) return { typ: 'steigung-prozent-in-tan', text: `Hier noch kein tan drücken. Nur teilen: ${s.p} : 100.` };
+    return null;
+  }
+  if (s.art === 'w' || s.art === 'ws') {
+    const r = s.r, sin = s.art === 'ws', fn = sin ? 'sin' : 'tan', inv = sin ? asg : atg;
+    const zahl = s.H != null ? `${sz(s.H)} : ${sz(s.L)}` : `${s.p} : 100`;
+    if (s.p != null && s.H == null && nah(atg(s.p), 0.002, 0.06)) return { typ: 'steigung-prozent-in-tan', text: `Erst ${s.p} : 100 = ${sz(s.p / 100)}. Dann 2nd tan.` };
+    if (s.H != null && s.p != null && nah(atg(s.p), 0.002, 0.06)) return { typ: 'steigung-prozent-in-tan', text: `Erst Höhe : waagerecht = ${sz(r, 4)}. Dann 2nd tan. Nicht 2nd tan ${sz(s.p)}.` };
+    if (s.km && (nah(atg(r * 1000), 0.002, 0.06) || nah(atg(r / 1000), 0.002, 0.0006))) return kmTipp;
+    if (sin && nah(atg(r), 0.002, 0.06)) return { typ: 'steigung-tan-statt-sin', text: `Die ${sz(s.L)} m liegen auf der Schräge. Das ist die Hypotenuse: sin α = ${zahl}.` };
+    if (!sin && s.H != null && Number.isFinite(asg(r)) && nah(asg(r), 0.002, 0.06) && teil.text && /waagerecht/.test(teil.text)) return { typ: 'steigung-sin-statt-tan', text: `Die ${sz(s.L)} m liegen waagerecht. Dann tan α = ${zahl}.` };
+    if (nah(90 - inv(r), 0.003, 0.06) || nah(inv(1 / r), 0.003, 0.06)) return { typ: 'steigung-kehrwert', text: `Die Höhe steht oben: ${zahl}.` };
+    if (s.p != null && nah(s.p, 0.0005, 0.006)) return { typ: 'steigung-prozent-als-winkel', text: `${sz(s.p)} % sind nicht ${sz(s.p)}°. Rechne 2nd tan (${zahl}).` };
+    if (nah(r)) return { typ: 'trig-wert-statt-winkel', text: `Das ist der ${fn}-Wert. Für den Winkel: 2nd, dann ${fn}.` };
+    if (!sin && (nah(tg(r)) || nah(Math.tan(r)))) return { typ: 'tan-statt-umkehr', text: 'Für den Winkel: 2nd, dann tan. Dann die Zahl von oben.' };
+    if (sin && (nah(Math.sin(r * KGr)) || nah(Math.sin(r)))) return { typ: 'sin-statt-umkehr', text: 'Für den Winkel: 2nd, dann sin. Dann die Zahl von oben.' };
+    if (nah(sin ? Math.asin(r) : Math.atan(r), 0.003, 0.0006)) return { typ: 'trig-rad', text: 'Dein Rechner rechnet nicht in Grad. Stell ihn auf DEG.' };
+    if (abgeschn()) return { typ: 'trig-abgeschnitten', text: 'Runden, nicht abschneiden: Schau auf die nächste Ziffer.' };
+    return null;
+  }
+  if (s.art === 'h') {
+    if (nah(s.L * s.p)) return { typ: 'steigung-ohne-100', text: `Prozent heißt: durch 100. ${sz(s.L)} · ${s.p} : 100.` };
+    if (s.km && (nah(s.L / 1000 * s.p / 100) || nah(s.L / 1000 * s.p))) return kmTipp;
+    if (nah(s.L * tg(s.p))) return { typ: 'steigung-prozent-als-winkel', text: `${s.p} % sind nicht ${s.p}°. Höhe = ${sz(s.L)} · ${s.p} : 100.` };
+    if (nah(s.L / s.p * 100) || nah(s.L / s.p)) return { typ: 'steigung-kehrwert', text: `Höhe = waagerecht · p : 100 = ${sz(s.L)} · ${s.p} : 100.` };
+    return null;
+  }
+  if (s.art === 'm') {
+    if (nah(s.km * 100) || nah(s.km * 10) || nah(s.km, 0, 1e-9) || nah(s.km / 1000)) return kmTipp;
+    return null;
+  }
+  return null;
+}
 // Gibt { typ, text } oder null zurück. teil = Schritt/Frage-Objekt oder null.
 
 export function erkenneFehler(aufgabe, teil, eingabeText) {
@@ -332,6 +393,8 @@ export function erkenneFehler(aufgabe, teil, eingabeText) {
   if (ziel == null) return null;
   // 24.11.: typische Fehler am Schritt (Baukästen parabel, qgleichung)
   if (teil && Array.isArray(teil.typische)) { const f = teil.typische.find(x => gleich(w, x.wert)); if (f) return { typ: f.typ, text: f.text }; }
+  // Auftrag 83: Steigung in Prozent und Steigungswinkel
+  if (teil && teil.steig) { const f = steigungFehler(teil, w, eingabeText); if (f) return f; }
   // Auftrag 80: Einheiten – Ziffern richtig, Komma falsch (und nicht schon falscher Faktor)
   if (teil && teil.kommaTipp && !gleich(w, ziel) && w !== 0 && ziffernGleich(w, ziel)) return { typ: 'einheit-komma', text: teil.kommaTipp };
 
@@ -1097,13 +1160,13 @@ export function hoechsteKachel(feld) {
 // ---------- Aufgaben aus JSON kontrollieren (Elternbereich, Tools) ----------
 
 export const TYPEN = ['zahl', 'auswahl', 'bruch', 'schritte', 'zuordnung', 'mehrfrage', 'zehnerpotenz', 'formel', 'detektiv'];
-export const THEMEN = ['minus-zahlen', 'reihenfolge', 'potenzen', 'bruch-bild', 'zuordnung', 'prozent', 'prozent-baukasten', 'prozent-formel', 'rabatt', 'neuer-preis', 'kreisdiagramm', 'runden', 'kugel', 'einmaleins', 'mal-10', 'zylinder', 'kegel', 'pyramide', 'zehnerpotenzen', 'einheiten', 'gewichtskraft', 'umstellen', 'dichte', 'quader', 'zusammengesetzt', 'daten', 'diagramm', 'kosinus', 'sinus', 'tangens', 'trig-mix', 'trig-weg', 'quadr-funktionen', 'quadr-gleichungen', 'zeit'];
+export const THEMEN = ['minus-zahlen', 'reihenfolge', 'potenzen', 'bruch-bild', 'zuordnung', 'prozent', 'prozent-baukasten', 'prozent-formel', 'rabatt', 'neuer-preis', 'kreisdiagramm', 'runden', 'kugel', 'einmaleins', 'mal-10', 'zylinder', 'kegel', 'pyramide', 'zehnerpotenzen', 'einheiten', 'gewichtskraft', 'umstellen', 'dichte', 'quader', 'zusammengesetzt', 'daten', 'diagramm', 'kosinus', 'sinus', 'tangens', 'trig-mix', 'trig-weg', 'quadr-funktionen', 'quadr-gleichungen', 'zeit', 'steigung'];
 // Fach je Thema (Auftrag 13). Fehlt das Feld fach an der Aufgabe, gilt das Fach des Themas.
 export const PHYSIK_THEMEN = ['zehnerpotenzen', 'einheiten', 'gewichtskraft', 'dichte'];
 export const fachVon = (a) => (a && (a.fach || (PHYSIK_THEMEN.includes(a.thema) ? 'physik' : 'mathe'))) || 'mathe';
 // Körper mit Taschenrechner: eigene Plätze (Schritte und Abschluss), nicht bei Text und Struktur aus dem allgemeinen Pool
 export const KOERPER = ['kugel', 'zylinder', 'kegel', 'pyramide', 'quader', 'zusammengesetzt'];
-export const BILDFORMEN = ['streifen', 'kreis', 'quadrat', 'rechteck', 'kreisdiagramm', 'kugel', 'zylinder', 'kegel', 'pyramide', 'quader', 'quader-kegel', 'tabelle', 'saeulen', 'dreieck', 'parabel', 'treppe', 'zeitstrahl'];
+export const BILDFORMEN = ['streifen', 'kreis', 'quadrat', 'rechteck', 'kreisdiagramm', 'kugel', 'zylinder', 'kegel', 'pyramide', 'quader', 'quader-kegel', 'tabelle', 'saeulen', 'dreieck', 'parabel', 'treppe', 'zeitstrahl', 'steigung'];
 
 export function kontrolliereAufgabe(a, hinweisIds, vorhandeneIds = new Set()) {
   const f = [];
@@ -1347,7 +1410,7 @@ export function kuerzelAufgabe(a) {
   const lw = a.loesungsweg.map(z => typeof z === 'string' ? z.replace(/→\s*(Volumen|Oberfläche|Mantel|Grundfläche)\b(?!\s*\()/g, (_, w) => `→ ${KUERZEL_VON[w]} (${w})`) : z);
   return lw.some((z, i) => z !== a.loesungsweg[i]) ? { ...a, loesungsweg: lw } : a;
 }
-export const FREIGABEN = ['minusminus', 'prozent_formel', 'prozent_formel_2', 'halbkugel', 'fs_suchen', 'zusammengesetzt', 'daten', 'daten_2', 'diagramm', 'diagramm_2', 'prozent_p', 'prozent_g', 'kosinus', 'kosinus_2', 'einheiten', 'einheiten_2', 'einheiten_3', 'zeit', 'zeitspanne'];
+export const FREIGABEN = ['minusminus', 'prozent_formel', 'prozent_formel_2', 'halbkugel', 'fs_suchen', 'zusammengesetzt', 'daten', 'daten_2', 'diagramm', 'diagramm_2', 'prozent_p', 'prozent_g', 'kosinus', 'kosinus_2', 'einheiten', 'einheiten_2', 'einheiten_3', 'zeit', 'zeitspanne', 'steigung', 'steigung_2'];
 // Befristete Hilfen (Auftrag 41): gelten bis einschließlich Datum, ohne Datum aus
 export const HILFEN_BIS = ['malzeichen_hilfe', 'malzeichen_merk'];
 export const hilfeAn = (z, k, heute) => !!(z && z.hilfenBis && z.hilfenBis[k] && heute <= z.hilfenBis[k]);
@@ -1464,7 +1527,7 @@ const zylDezimal = (a) => [a.bild && a.bild.r, a.bild && a.bild.d, a.bild && a.b
 // LK-095 (Auftrag 54 und weitere): Daten, Säulendiagramm, Prozent mit Formel, Kreisdiagramm. undefined = nicht zuständig.
 function teilschrittNeu(a, t, l) {
   const q = t.quelle || {};
-  if (q.teilschritt && (a.generator === 'parabel' || a.generator === 'qgleichung' || a.generator === 'einheit' || a.generator === 'zeit')) return q.teilschritt; // 24.11., Auftrag 80: steht am Schritt
+  if (q.teilschritt && (a.generator === 'parabel' || a.generator === 'qgleichung' || a.generator === 'einheit' || a.generator === 'zeit' || a.generator === 'steigung')) return q.teilschritt; // 24.11., Auftrag 80: steht am Schritt
   if (a.thema === 'daten') return 'mittel.spann@2';                       // Werte ungeordnet in einer Tabelle
   if (a.thema === 'diagramm') {
     if (Number.isInteger(q.saeule_setzen) || t.art === 'saeule') return 'daten.zeichnen@1';
@@ -1510,7 +1573,7 @@ function teilschrittNeu(a, t, l) {
 }
 export function teilschrittAufgabe(a) {
   if (a && a.typ !== 'detektiv') {
-    if ((a.generator === 'parabel' || a.generator === 'qgleichung' || a.generator === 'einheit' || a.generator === 'zeit') && a.teilschritt) return a.teilschritt; // 24.11., Auftrag 80
+    if ((a.generator === 'parabel' || a.generator === 'qgleichung' || a.generator === 'einheit' || a.generator === 'zeit' || a.generator === 'steigung') && a.teilschritt) return a.teilschritt; // 24.11., Auftrag 80
     if (a.thema === 'daten') return 'mittel.spann@2';
     if (a.thema === 'diagramm') return (a.stufe || 1) >= 2 ? 'daten.zeichnen@3' : 'daten.rechnen@1';
     if (a.generator === 'prozent-formel') {
@@ -1539,7 +1602,7 @@ export const LESEZEIT_MS = 3000;
 export const leseAuswahl = (a, label) => !!a && ((['zylinder', 'kegel', 'pyramide', 'kugel'].includes(a.thema) && /gesucht|^Welche (Höhe|Länge)|^Volumen oder/i.test(String(label || '')))
   || (istTrig(a) && TRIG_LESE.test(String(label || ''))));
 // Auftrag 72: Lesezeit bei sin, cos, tan; Auftrag 75: auch „Was ist gesucht?“, „x oben oder unten?“, „Was tippst du?“ und trig-weg Stufe 1 („Zeile N“)
-export const TRIG_LESE = /^(Welche zwei Seiten|sin, cos oder tan\?|Welche Taste|Was tippst du|Was ist gesucht\?$|x oben oder unten\?|Zeile \d+$)/;
+export const TRIG_LESE = /^(Ist die Länge waagerecht|Welche zwei Seiten|sin, cos oder tan\?|Welche Taste|Was tippst du|Was ist gesucht\?$|x oben oder unten\?|Zeile \d+$)/;
 // Hinweis bei zu schneller falscher Wahl (sin, cos, tan)
 export function trigLeseTipp(label) {
   const l = String(label || '');
@@ -1547,6 +1610,7 @@ export function trigLeseTipp(label) {
   if (/^Was ist gesucht\?/.test(l)) return 'Lies noch einmal: Wo steht das Fragezeichen – am Winkel oder an einer Seite?';
   if (/^x oben oder unten|^Was tippst du\?$/.test(l)) return 'Lies noch einmal: Steht x oben oder unten im Bruch?';
   if (/^Zeile \d/.test(l)) return 'Lies alle drei Zeilen, bevor du tippst.';
+  if (/^Ist die Länge waagerecht/.test(l)) return 'Lies noch einmal: Liegt die Länge unten am Boden oder auf der Schräge? Schau ins Bild.';  // Auftrag 83
   return 'Lies noch einmal: Welche Seiten sind gegeben? Schau ins Bild.';
 }
 // Signalwörter im Text markieren (nach mathe(), nur im Text außerhalb von Tags)
@@ -1618,7 +1682,7 @@ export function mal10Fehler(rechnung, w, ziel) {
   return { typ: 'mal10-ziffer-weg', text: 'Alle Ziffern bleiben. Nur das Komma rutscht.', tafel };
 }
 // Themen, die erst ab ihrem Freigabedatum kommen (Auftrag 30). Steht so ein Thema im Wochenplan unter „gesperrt“, wird es ab dem Datum frei.
-export const FREIGABE_THEMEN = { 'prozent-formel': 'prozent_formel', 'zusammengesetzt': 'zusammengesetzt', 'daten': 'daten', 'diagramm': 'diagramm', 'kosinus': 'kosinus', 'einheiten': 'einheiten', 'zeit': 'zeit' };
+export const FREIGABE_THEMEN = { 'prozent-formel': 'prozent_formel', 'zusammengesetzt': 'zusammengesetzt', 'daten': 'daten', 'diagramm': 'diagramm', 'kosinus': 'kosinus', 'einheiten': 'einheiten', 'zeit': 'zeit', 'steigung': 'steigung' };
 // Auftrag 80: „einheiten“ war vorher ein Physik-Thema ohne Freigabe; Kinder ohne Freigabe-Eintrag behalten es wie bisher.
 export const themaFreigegeben = (z, thema, heute) => !FREIGABE_THEMEN[thema] || (thema === 'einheiten' && !(z && z.freigaben && z.freigaben.einheiten)) || freigegeben(z, FREIGABE_THEMEN[thema], heute);
 export const freigegeben = (z, k, heute) => !!(z && z.freigaben && z.freigaben[k] && z.freigaben[k] <= heute);

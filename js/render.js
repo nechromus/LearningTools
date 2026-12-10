@@ -52,6 +52,7 @@ export function bildSvg(bild, klein = false) {
   if (f === 'dreieck') return dreieckSvg(bild);
   if (f === 'treppe') return treppeSvg(bild);
   if (f === 'zeitstrahl') return zeitstrahlSvg(bild);
+  if (f === 'steigung') return steigungSvg(bild);
   if (f === 'streifen') {
     const n = bild.teile, w = klein ? 150 : 300, h = klein ? 30 : 48, tw = (w - 4) / n;
     let s = '';
@@ -588,4 +589,42 @@ export function zeitstrahlSvg(bild) {
     s += `<text x="${x(i)}" y="${y + 26}" text-anchor="middle" font-size="15" font-weight="700" fill="${LINIE}" ${SCHR}>${esc(t)}</text>`;
   });
   return `<svg class="zeitstrahl-svg" viewBox="0 0 ${W} ${H}" width="100%" style="max-width:${W}px" role="img" aria-label="${esc('Zeitstrahl: ' + m.join(', '))}">${s}</svg>`;
+}
+
+// Steigungsdreieck (Auftrag 83) wie auf den Bögen: waagerecht unten, Höhe rechts, rechter Winkel rechts unten, α links.
+// bild: { waag, hoch, schraeg (Beschriftungen oder '?', fehlt = nicht beschriftet), winkel ('α = 6°' | 'α = ?'), prozent ('10 %' | '? %'), neigung (Grad fürs Bild) }
+export function steigungSvg(bild) {
+  const f = (x) => Math.round(x * 10) / 10;
+  const ng = Math.min(38, Math.max(14, bild.neigung || 20)), B = 230, h = B * Math.tan(ng * Math.PI / 180);
+  const kasten = bild.prozent != null, oben = kasten ? 50 : 30;
+  const Ax = 40, Y0 = oben + h, Rx = Ax + B, Ty = Y0 - h;
+  const T = (x, y, t, o = '') => `<text x="${f(x)}" y="${f(y)}" font-size="17" fill="${LINIE}" font-family="Atkinson Hyperlegible, sans-serif" ${o}>${esc(t)}</text>`;
+  let s = '';
+  s += `<line x1="${Ax - 24}" y1="${f(Y0 + 2)}" x2="${Rx + 34}" y2="${f(Y0 + 2)}" stroke="#8A7F6A" stroke-width="3"/>`;
+  s += `<polygon points="${Ax},${f(Y0)} ${Rx},${f(Y0)} ${Rx},${f(Ty)}" fill="#F4EFE2" stroke="none"/>`;
+  s += `<line x1="${Ax}" y1="${f(Y0)}" x2="${Rx}" y2="${f(Y0)}" stroke="${LINIE}" stroke-width="2.5"/>`;
+  s += `<line x1="${Rx}" y1="${f(Y0)}" x2="${Rx}" y2="${f(Ty)}" stroke="${LINIE}" stroke-width="2.5"/>`;
+  s += `<line x1="${Ax}" y1="${f(Y0)}" x2="${Rx}" y2="${f(Ty)}" stroke="${LINIE}" stroke-width="${bild.schraeg ? 4 : 2.5}" stroke-linecap="round"/>`;
+  // rechter Winkel
+  s += `<polyline points="${Rx - 14},${f(Y0)} ${Rx - 14},${f(Y0 - 14)} ${Rx},${f(Y0 - 14)}" fill="none" stroke="${LINIE}" stroke-width="1.6"/><circle cx="${Rx - 7}" cy="${f(Y0 - 7)}" r="2" fill="${LINIE}"/>`;
+  // Winkel α
+  const rb = 34, a = ng * Math.PI / 180;
+  s += `<path d="M ${Ax} ${f(Y0)} L ${Ax + rb} ${f(Y0)} A ${rb} ${rb} 0 0 0 ${f(Ax + rb * Math.cos(a))} ${f(Y0 - rb * Math.sin(a))} Z" fill="#F6D88E" fill-opacity="0.7" stroke="${LINIE}" stroke-width="1.4"/>`;
+  const wTeil = String(bild.winkel || 'α').split('=').map(x => x.trim());
+  if (bild.winkel) s += `<text x="${Ax - 30}" y="${f(Y0 + 26)}" font-size="17" fill="${LINIE}" font-family="Atkinson Hyperlegible, sans-serif"><tspan font-style="italic">α</tspan>${wTeil[1] ? ` = <tspan font-weight="700">${esc(wTeil[1])}</tspan>` : ''}</text>`;
+  // Beschriftungen
+  if (bild.waag) s += T((Ax + Rx) / 2 + 30, Y0 + 26, bild.waag, 'text-anchor="middle" font-weight="700"');
+  if (bild.hoch) s += T(Rx + 10, (Y0 + Ty) / 2 + 6, bild.hoch, 'text-anchor="start" font-weight="700"');
+  if (bild.schraeg) {
+    const len = Math.hypot(B, h), nx = -h / len, ny = -B / len;
+    s += T((Ax + Rx) / 2 + nx * 14, (Y0 + Ty) / 2 + ny * 14, bild.schraeg, 'text-anchor="end" font-weight="700"');
+  }
+  if (kasten) {
+    const t = `Steigung: ${bild.prozent}`, bw = t.length * 9 + 18;
+    s += `<rect x="${Ax - 30}" y="6" width="${bw}" height="30" rx="6" fill="#FFFFFF" stroke="#B4532A" stroke-width="2"/>`;
+    s += T(Ax - 30 + bw / 2, 27, t, 'text-anchor="middle" font-weight="700"');
+  }
+  const w = Rx + 90, hh = Y0 + 36;
+  const label = `Steigungsdreieck: waagerecht ${bild.waag || 'ohne Angabe'}, Höhe ${bild.hoch || 'ohne Angabe'}${bild.schraeg ? ', Schräge ' + bild.schraeg : ''}, Winkel ${bild.winkel || 'α'}${kasten ? ', Steigung ' + bild.prozent : ''}`;
+  return `<svg viewBox="0 0 ${w} ${f(hh)}" width="100%" style="max-width:${w}px" role="img" aria-label="${esc(label)}">${s}</svg>`;
 }

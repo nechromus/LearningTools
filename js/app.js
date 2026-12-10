@@ -42,7 +42,7 @@ import { allesNeuLaden } from './neuladen.js';
 import * as TW from './themenwahl.js';
 import * as TWU from './themenwahl-ui.js';
 
-export const APP_VERSION = '2.68.1';
+export const APP_VERSION = '2.69.0';
 // Messpunkte Ladezeit (21.11.): Start, Hochladen, Abschicken, Formelsammlung. Testgeräte laden keine Messung hoch.
 M.init({ app: 'mathe', version: APP_VERSION });
 
@@ -1932,6 +1932,8 @@ function erzeuge(g, stufe, opts = {}) {
   // Auftrag 80: Einheiten Stufe 2 ab einheiten_2, Stufe 3 ab einheiten_3; Zeit Stufe 3 (Zeitspanne) ab zeitspanne
   if (g === 'einheit') stufe = !L.freigegeben(S, 'einheiten_2', L.tagKey()) ? 1 : !L.freigegeben(S, 'einheiten_3', L.tagKey()) ? Math.min(stufe, 2) : stufe;
   if (g === 'zeit' && !L.freigegeben(S, 'zeitspanne', L.tagKey())) stufe = Math.min(stufe, 2);
+  // Auftrag 83: Steigung Stufe 3 (Schräge, km) erst ab steigung_2
+  if (g === 'steigung' && !L.freigegeben(S, 'steigung_2', L.tagKey())) stufe = Math.min(stufe, 2);
   // Auftrag 55: Kosinus Stufe 3 (drei Längen, Sachtexte) erst ab freigaben.kosinus_2
   if (['kosinus', 'sinus', 'tangens'].includes(g) && !L.freigegeben(S, 'kosinus_2', L.tagKey())) stufe = Math.min(stufe, 2);   // Auftrag 69: gilt für sin und tan mit
   // Auftrag 70: sin, cos, tan gemischt, nie 3-mal hintereinander dieselbe Funktion
@@ -2223,7 +2225,7 @@ const TEST_GEN = {
   'minus-zahlen': ['minus-plus', 'geld-geschichte'], 'reihenfolge': ['reihenfolge'], 'potenzen': ['potenz'], 'bruch-bild': ['bruch-bild'],
   'prozent': ['prozent'], 'prozent-baukasten': ['baukasten'], 'prozent-formel': ['prozent-formel'], 'kreisdiagramm': ['kreisdiagramm'], 'rabatt': ['rabatt-geschichte'], 'neuer-preis': ['rabatt-geschichte'],
   'runden': ['runden'], 'kugel': ['kugel'], 'einmaleins': ['einmaleins'], 'mal-10': ['mal10'], 'zylinder': ['zylinder'], 'kegel': ['kegel'], 'pyramide': ['pyramide'], 'quader': ['quader'], 'zusammengesetzt': ['zusammengesetzt'],
-  'zehnerpotenzen': ['zehnerpotenz'], 'einheiten': ['einheit'], 'zeit': ['zeit'], 'gewichtskraft': ['gewichtskraft'], 'umstellen': ['gleichung', 'formel-umstellen'], 'dichte': ['dichte'], 'daten': ['daten'], 'diagramm': ['saeulen'], 'kosinus': ['kosinus'], 'sinus': ['sinus'], 'tangens': ['tangens'], 'trig-mix': ['trig-mix'], 'trig-weg': ['trig-weg'],
+  'zehnerpotenzen': ['zehnerpotenz'], 'einheiten': ['einheit'], 'zeit': ['zeit'], 'gewichtskraft': ['gewichtskraft'], 'umstellen': ['gleichung', 'formel-umstellen'], 'dichte': ['dichte'], 'daten': ['daten'], 'diagramm': ['saeulen'], 'kosinus': ['kosinus'], 'sinus': ['sinus'], 'tangens': ['tangens'], 'trig-mix': ['trig-mix'], 'trig-weg': ['trig-weg'], 'steigung': ['steigung'],
   'quadr-funktionen': ['parabel'], 'quadr-gleichungen': ['qgleichung']
 };
 const testFokus = () => (S.upload.testgeraet && S.testFokus && (L.THEMEN.includes(S.testFokus.thema) || S.testFokus.thema === 'formelsammlung') ? S.testFokus : null);
@@ -4784,7 +4786,7 @@ function abschliessen() {
     if (!a.bonus && !A.test && !a.etappeMindest && !['gpw', 'p', 'g'].includes(a.form) && g !== 'trig-mix' && !(g === 'trig-weg' && (S.genStufen[g] || {}).stufe >= G.WEG_STUFE_MAX && ergebnis === 'erst') && !g.startsWith('block') && G.GENERATOREN[g]) {
       const st = S.genStufen[g] || (S.genStufen[g] = { stufe: 1, folge: 0 });
       if (ergebnis === 'erst' && A.hilfeGenutzt) st.folge = 0; // mit „Hilf mir“: Stufe bleibt
-      else if (ergebnis === 'erst') { st.folge++; if (st.folge >= (g === 'sinus' || g === 'tangens' ? 2 : 3) && st.stufe < stufeGrenze(g)) { st.stufe++; st.folge = 0; stufeHoch = { generator: g, stufe: st.stufe }; protokoll(S, 'stufe', { generator: g, stufe: st.stufe }); } }
+      else if (ergebnis === 'erst') { st.folge++; if (st.folge >= (g === 'sinus' || g === 'tangens' || g === 'steigung' ? 2 : 3) && st.stufe < stufeGrenze(g)) { st.stufe++; st.folge = 0; stufeHoch = { generator: g, stufe: st.stufe }; protokoll(S, 'stufe', { generator: g, stufe: st.stufe }); } }
       else if (ergebnis === 'zweit' || ergebnis === 'teil') st.folge = 0;
       else { if (st.stufe > 1) { st.stufe--; protokoll(S, 'stufe', { generator: g, stufe: st.stufe }); } st.folge = 0; }
     }
@@ -5027,7 +5029,7 @@ function hinweisOeffnen(id) {
   }
   // Stufe „Gleich lang“: sofort der lange Hinweis, ohne Kosten.
   // Hinweis 23 „Prozent mit Formel“ (Auftrag 47): immer gleich die Karte, denn die Formelübersicht zeigt W/G = p/100, die Formelsammlung W/p = G/100.
-  if (langStufe() === 0 || id === 'formel' || id === 'daten' || id === 'kosinus' || id === 'sinus' || id === 'tangens' || id === 'trig' || id === 'parabel' || id === 'qgl' || id === 'einheiten' || id === 'zeit') {
+  if (langStufe() === 0 || id === 'formel' || id === 'daten' || id === 'kosinus' || id === 'sinus' || id === 'tangens' || id === 'trig' || id === 'parabel' || id === 'qgl' || id === 'einheiten' || id === 'zeit' || id === 'steigung') {
     protokoll(S, 'hinweis_lang', { hinweis: id, stufe: 0, kosten: 'keine', id: aufgabeId(), ...hb(id) });
     sichern();
     return zeigeHilfe(`<div class="hinweis-blatt">${hinweisBlatt(h)}</div>`, h.titel);

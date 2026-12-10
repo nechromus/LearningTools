@@ -27,7 +27,9 @@ export const KOPF_GEN = {
   // Lösungsweg Zeile für Zeile (22.11.)
   'trig-weg': ['trig-weg'],
   // Auftrag 80: Einheiten (Treppe) und Zeit; ersetzt bei „einheiten“ den Physik-Baukasten (Physik-Aufgaben der Lerneinheit ruhen)
-  'einheiten': ['einheit'], 'zeit': ['zeit']
+  'einheiten': ['einheit'], 'zeit': ['zeit'],
+  // Auftrag 83: Steigung in Prozent und Steigungswinkel
+  'steigung': ['steigung']
 };
 // Themen, die etwa zur Hälfte aus dem Pool kommen (mit Geschichten), sonst aus dem Baukasten (neutrale Zahlen)
 export const HALB_POOL = ['zehnerpotenzen', 'gewichtskraft', 'umstellen', 'dichte'];

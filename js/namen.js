@@ -7,7 +7,7 @@ export const THEMA_NAMEN = {
   'kreisdiagramm': 'Kreisdiagramm', 'runden': 'Runden', 'kugel': 'Kugel',
   'einmaleins': 'Einmaleins', 'mal-10': 'Mal 10 und durch 10',
   'zylinder': 'Zylinder', 'kegel': 'Kegel', 'pyramide': 'Pyramide', 'quader': 'Quader', 'zusammengesetzt': 'Quader mit ausgeschnittenem Kegel', 'daten': 'Daten (Minimum, Maximum, Spannweite)', 'diagramm': 'Säulendiagramm', 'kosinus': 'Kosinus', 'sinus': 'Sinus', 'tangens': 'Tangens', 'trig-mix': 'sin, cos, tan gemischt', 'trig-weg': 'sin, cos, tan: Lösungsweg', 'quadr-funktionen': 'Quadratische Funktionen', 'quadr-gleichungen': 'Quadratische Gleichungen',
-  'zehnerpotenzen': 'Zehnerpotenzen', 'einheiten': 'Einheiten', 'gewichtskraft': 'Masse und Gewichtskraft', 'umstellen': 'Gleichungen umstellen', 'dichte': 'Dichte', 'zeit': 'Zeit',
+  'zehnerpotenzen': 'Zehnerpotenzen', 'einheiten': 'Einheiten', 'gewichtskraft': 'Masse und Gewichtskraft', 'umstellen': 'Gleichungen umstellen', 'dichte': 'Dichte', 'zeit': 'Zeit', 'steigung': 'Steigung (Prozent und Winkel)',
   'formelsammlung': 'Formelsammlung: Finde es'
 };
 
@@ -15,7 +15,7 @@ export const GEN_NAMEN = {
   'minus-plus': 'Minus-Zahlen', 'reihenfolge': 'Reihenfolge', 'potenz': 'Potenzen', 'einmaleins': 'Einmaleins',
   'mal10': 'Mal 10 / durch 10', 'prozent': 'Prozent von …', 'baukasten': 'Prozent-Baukasten', 'runden': 'Runden',
   'bruch-bild': 'Bruch aus Bild', 'kugel': 'Kugel', 'zylinder': 'Zylinder', 'geld-geschichte': 'Geld-Geschichten', 'rabatt-geschichte': 'Rabatt-Geschichten', 'prozent-formel': 'Prozent mit Formel', 'kegel': 'Kegel', 'pyramide': 'Pyramide', 'quader': 'Quader', 'zusammengesetzt': 'Quader − Kegel', 'kreisdiagramm': 'Kreisdiagramm',
-  'zehnerpotenz': 'Zehnerpotenzen', 'einheiten': 'Einheiten (Physik)', 'einheit': 'Einheiten (Treppe)', 'zeit': 'Zeit', 'gewichtskraft': 'Gewichtskraft', 'gleichung': 'Gleichungen', 'formel-umstellen': 'Formeln umstellen', 'dichte': 'Dichte', 'daten': 'Daten (Tabelle)', 'saeulen': 'Säulendiagramm', 'kosinus': 'Kosinus', 'sinus': 'Sinus', 'tangens': 'Tangens', 'trig-weg': 'sin, cos, tan: Lösungsweg', 'trig-mix': 'sin, cos, tan gemischt', 'parabel': 'Parabeln', 'qgleichung': 'Quadratische Gleichungen'
+  'zehnerpotenz': 'Zehnerpotenzen', 'einheiten': 'Einheiten (Physik)', 'einheit': 'Einheiten (Treppe)', 'zeit': 'Zeit', 'gewichtskraft': 'Gewichtskraft', 'gleichung': 'Gleichungen', 'formel-umstellen': 'Formeln umstellen', 'dichte': 'Dichte', 'daten': 'Daten (Tabelle)', 'saeulen': 'Säulendiagramm', 'kosinus': 'Kosinus', 'sinus': 'Sinus', 'tangens': 'Tangens', 'trig-weg': 'sin, cos, tan: Lösungsweg', 'trig-mix': 'sin, cos, tan gemischt', 'parabel': 'Parabeln', 'qgleichung': 'Quadratische Gleichungen', 'steigung': 'Steigung'
 };
 
 export const FEHLER_NAMEN = {

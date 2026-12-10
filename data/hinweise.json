@@ -625,6 +625,23 @@
       ],
       "beispiel": "8:40 → 11:25: 20 min + 2 h + 25 min = 2 h 45 min",
       "fach": "mathe"
+    },
+    {
+      "nr": 33,
+      "id": "steigung",
+      "titel": "Steigung in Prozent und Steigungswinkel",
+      "symbol": "%",
+      "farbe": "#B45309",
+      "farbe_hell": "#FFEDD5",
+      "farbe_text": "#7C2D12",
+      "regeln": [
+        "Steigung in % = Höhe : waagerecht · 100",
+        "Von % zum Winkel: α = tan⁻¹(p : 100). Erst p : 100, dann 2nd tan.",
+        "Vom Winkel zu %: tan α · 100.",
+        "Länge auf der Schräge gemessen (Rampe, Seil, Anlauf)? Dann ist sie die Hypotenuse → sin."
+      ],
+      "beispiel": "10 % → tan α = 10 : 100 = 0,1 → 2nd tan 0,1 = → α ≈ 5,7°. 10 % sind nicht 10°.",
+      "fach": "mathe"
     }
   ]
 }
