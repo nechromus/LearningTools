@@ -202,6 +202,14 @@ export function mischen(l, rnd = Math.random) {
 // ---------- Lohn (Auftrag 57) ----------
 // voll: gleich richtig mit richtigem Beleg. hinweis: im 2. Versuch richtig → ½. leiter, aufloesung: 0.
 // Beleg mit Hinweis halbiert.
+// Auftrag 85: Zuschlag nach der Länge des Texts (sichtbare Absätze), nur für die erste Karte zu einem Text
+export function woerterVon(t) {
+  return (t && Array.isArray(t.absaetze) ? t.absaetze : []).map(a => typeof a === 'string' ? a : (a && a.text) || '').join(' ')
+    .split(/\s+/).filter(w => /[\p{L}\p{N}]/u.test(w)).length;
+}
+export function laengeFaktor(woerter) {
+  return woerter > 200 ? 1.75 : woerter > 150 ? 1.5 : woerter > 110 ? 1.25 : 1;
+}
 export function lohnSek(ergebnis, belegHinweis, basis = LOHN_SEK) {
   const f = { voll: 1, hinweis: 0.5, leiter: 0, aufloesung: 0 }[ergebnis] ?? 0;
   return Math.round(basis * f * (belegHinweis ? 0.5 : 1));

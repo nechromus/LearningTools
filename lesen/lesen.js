@@ -17,7 +17,7 @@ import * as EN from './entscheidung.js';
 import { allesNeuLaden } from '../js/neuladen.js';
 import * as FB from '../js/feedback.js';
 
-export const LESE_VERSION = '0.18.0';
+export const LESE_VERSION = '0.19.0';
 // Messpunkte Ladezeit (21.11.): Start, Hochladen, Inhalt, Abschicken. Testgeräte laden keine Messung hoch.
 M.init({ app: 'lesen', version: LESE_VERSION });
 const KEY = 'archiv-v1', LOG_KEY = 'archiv-v1-log';
@@ -562,11 +562,13 @@ function karteStarten(story, wahl, textId = null) {
   const vorher = !!f.heute.texte[t.id];
   f.heute.texte[t.id] = true;
   const wieder = f.zurueck[q.id] || null;
-  A = { nr: f.karte, platz: f.runde.karten, story, text: t.id, frage: q.id, typ: q.typ, stufe: pl.stufe, geruest: pl.geruest, sicher: pl.sicher, eingewoehnung: pl.eingewoehnung,
+  // Auftrag 85: Längen-Zuschlag nur für die erste Karte zu einem Text (nicht „Noch eine Frage“, nicht, wenn der Text heute schon offen war)
+  const woerter = KL.woerterVon(t), laengeF = imText === 1 && !vorher ? KL.laengeFaktor(woerter) : 1;
+  A = { woerter, laengeF, nr: f.karte, platz: f.runde.karten, story, text: t.id, frage: q.id, typ: q.typ, stufe: pl.stufe, geruest: pl.geruest, sicher: pl.sicher, eingewoehnung: pl.eingewoehnung,
     imText, anders: t.anders || null, phase: 'frage', versuch: 1, schonR: [], schonF: [], start: Date.now(), belegHinweis: false, leiter: false, nachgeschlagen: [], antwortGegeben: false, zfNr: 0 };
   neuZiehen(pl.stufe);
   protokoll('lese_karte_start', { karte: A.nr, text: t.id, frage: q.id, v: q.v ?? null, tv: t.v ?? null, kv: q.kv, fragetyp: q.typ, stufe: pl.stufe, ...(pl.ersatz ? { stufe_ersatz: pl.gewuenscht } : {}), textstufe: t.textstufe, geruest: pl.geruest, typ_schritt: pl.schritt, story, beat: t.beat, platz: A.platz, neu_typ: pl.neu,
-    ...(pl.sicher ? { sicher: true } : {}), ...(pl.eingewoehnung ? { eingewoehnung: true } : {}), ...(pl.neuZweiter ? { neu_typ_zweiter: true } : {}), frage_im_text: imText, ...(vorher ? { text_gelesen_vorher: true } : {}), ...(t.anders ? { anderer_weg: { schluessel: t.anders.schluessel, wahl: t.anders.wahl } } : {}), wieder: !!wieder, ...(wieder ? { nach_karten: f.karte - wieder.karte } : {}), wahl });
+    ...(pl.sicher ? { sicher: true } : {}), ...(pl.eingewoehnung ? { eingewoehnung: true } : {}), ...(pl.neuZweiter ? { neu_typ_zweiter: true } : {}), frage_im_text: imText, ...(vorher ? { text_gelesen_vorher: true } : {}), woerter, laenge_faktor: laengeF, ...(t.anders ? { anderer_weg: { schluessel: t.anders.schluessel, wahl: t.anders.wahl } } : {}), wieder: !!wieder, ...(wieder ? { nach_karten: f.karte - wieder.karte } : {}), wahl });
   if (wieder) protokoll('lese_wiederkehr', { frage: q.id, nach_karten: f.karte - wieder.karte, nach_min: Math.round((Date.now() - new Date(wieder.t)) / 60000), ...(f.frei === q.id ? { engpass: true } : {}) });
   sichern();
   zeigeKarte(true);
@@ -1049,7 +1051,7 @@ function karteFertig() {
   const f = fs(), q = INH.fragen[A.frage];
   const ms = Math.min(Date.now() - A.start, KL.KARTE_MAX_MS);
   const k = kasse();
-  const roh = KL.lohnSek(A.ergebnis, A.belegHinweis);
+  const roh = KL.lohnSek(A.ergebnis, A.belegHinweis, KL.LOHN_SEK * (A.laengeF || 1));
   const vorher = heute().sek;
   const g = k ? LL.verdienen(k, heute(), roh, R(), { ms, neueFolge: !f.gelesen[A.text] }) : { plus: 0, voll: false };
   A.lohnPlus = g.plus; A.vollJetzt = g.voll && vorher < LL.grenzeSek(R(), heute().tag);
@@ -1065,7 +1067,7 @@ function karteFertig() {
   // Sichere Karten zählen nicht für Auf- und Abstieg (Auftrag 63)
   const wechsel = A.sicher ? 0 : KL.typNachKarte(f, q.typ, { erstUndBeleg, leiter: A.leiter });
   if (A.sicher && !f.typen[q.typ]) f.typen[q.typ] = { schritt: 1, hist: [] };
-  protokoll('lese_karte_ende', { karte: A.nr, frage: q.id, ergebnis: A.ergebnis, beleg_erst: A.geruest === 1 ? null : !A.belegHinweis, lohn: g.plus, lohn_roh: roh, sekunden: Math.round(ms / 1000), nachgeschlagen: A.nachgeschlagen.length, ...(wechsel ? { typ_stufe: wechsel } : {}), typ_schritt: KL.typStand(f, q.typ).schritt });
+  protokoll('lese_karte_ende', { karte: A.nr, frage: q.id, ergebnis: A.ergebnis, beleg_erst: A.geruest === 1 ? null : !A.belegHinweis, lohn: g.plus, lohn_roh: roh, woerter: A.woerter ?? null, laenge_faktor: A.laengeF || 1, sekunden: Math.round(ms / 1000), nachgeschlagen: A.nachgeschlagen.length, ...(wechsel ? { typ_stufe: wechsel } : {}), typ_schritt: KL.typStand(f, q.typ).schritt });
   if (f.runde && f.runde.karten >= KL.RUNDE) protokoll('lese_runde', { aktion: 'ende', nr: f.runde.nr, karten: f.runde.karten });
   A.phase = 'fertig'; S.laufend = null;
   sichern();

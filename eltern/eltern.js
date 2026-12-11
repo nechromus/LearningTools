@@ -32,7 +32,7 @@ import * as EN from '../lesen/entscheidung.js';
 import { allesNeuLaden } from '../js/neuladen.js';
 import * as TWE from './themenwahl-eltern.js';
 
-export const ELTERN_VERSION = '1.86.0';
+export const ELTERN_VERSION = '1.86.1';
 const KEY = 'eltern-v1';
 const MIN_APP = '1.4.0'; // ab dieser Version übernimmt die Übungs-App Einstellungen aus der Ferne
 
@@ -2476,6 +2476,9 @@ function leseKarteHtml(k) {
       ${x.andere && x.andere.length ? `<span class="klein gedaempft block">Außerdem zur Wahl: ${x.andere.map(o => `„${esc(o.t || o.id)}“${o.richtig ? ' (richtig)' : ''}`).join(' · ')}</span>` : ''}</li>`).join('')}</ol>` : '';
   const zeilen = [];
   if (e) zeilen.push(['Bildschirmzeit', `${leMin(e.lohn || 0)}${e.lohn_roh && e.lohn_roh !== e.lohn ? ` <span class="gedaempft">(ohne Grenze ${leMin(e.lohn_roh)})</span>` : ''}`]);
+  // Auftrag 85 (Archiv 0.19.0): Länge des Texts und Längen-Zuschlag beim Lohn
+  { const w = (e && e.woerter != null) ? e.woerter : s.woerter, lf = (e && e.laenge_faktor) || s.laenge_faktor || 1;
+    if (w != null) zeilen.push(['Text', `${w} Wörter${lf > 1 ? ` · Längen-Zuschlag × ${String(lf).replace('.', ',')}` : ''}`]); }
   if (k.abbruch) zeilen.push(['Abgebrochen', `bei ${esc(LE_PHASE(k.abbruch.phase))}, Versuch ${k.abbruch.versuch}`]);
   if (e && e.typ_stufe) zeilen.push(['Fragetyp', e.typ_stufe > 0 ? `eine Stufe höher (Schritt ${e.typ_schritt})` : `eine Stufe tiefer (Schritt ${e.typ_schritt})`]);
   return `<details class="karte lv-karte" data-lv="${esc(k.id)}"${LV_OFFEN.has(k.id) ? ' open' : ''}>
