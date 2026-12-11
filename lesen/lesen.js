@@ -17,7 +17,7 @@ import * as EN from './entscheidung.js';
 import { allesNeuLaden } from '../js/neuladen.js';
 import * as FB from '../js/feedback.js';
 
-export const LESE_VERSION = '0.17.4';
+export const LESE_VERSION = '0.18.0';
 // Messpunkte Ladezeit (21.11.): Start, Hochladen, Inhalt, Abschicken. Testgeräte laden keine Messung hoch.
 M.init({ app: 'lesen', version: LESE_VERSION });
 const KEY = 'archiv-v1', LOG_KEY = 'archiv-v1-log';
@@ -630,7 +630,7 @@ function eGrundAntwort(id) {
 // Nach dem Grund: „Wo steht das?“ (nicht bei Gerüst 1: dort ist der Absatz schon markiert)
 function eNachGrund() {
   if (A.geruest === 1) return eNachBeleg();
-  A.phase = 'beleg'; A.belegVersuch = 1; zeigeKarte();
+  A.phase = 'beleg'; A.belegVersuch = 1; A.belegSeit = Date.now(); A.sperreWo = null; A.sperreBis = null; zeigeKarte();
 }
 function eNachBeleg() {
   A.e.lauf.belegHinweis = !!A.belegHinweis;
@@ -749,8 +749,9 @@ function zeigeKarte(nachOben = false) {
   const um = ['leiter1', 'leiter2', 'leiterHinweis', 'merksatz', 'stopp', 'aufloesung', 'belegMarkiert', 'e_grundZeigen'].includes(A.phase) || (A.geruest === 1 && A.phase !== 'fertig');
   const satzMark = ['leiter2', 'leiterHinweis', 'merksatz', 'aufloesung', 'e_grundZeigen'].includes(A.phase) ? q.belegSatz : null;
   const tippbar = A.phase === 'beleg' || A.phase === 'belegHinweis' || A.phase === 'belegMarkiert';
+  const belegGesperrt = tippbar && A.sperreWo === belegKey() && A.sperreBis && Date.now() < A.sperreBis;   // Auftrag 84
   const absaetze = t.absaetze.map((_, i) => {
-    const cls = ['abs', i === b && um ? 'um' : '', i === b && (A.phase === 'stopp' || A.geruest === 1) ? 'mark' : '', tippbar ? 'tippbar' : '', A.phase === 'belegMarkiert' && i !== b ? 'aus' : ''].filter(Boolean).join(' ');
+    const cls = ['abs', i === b && um ? 'um' : '', i === b && (A.phase === 'stopp' || A.geruest === 1) ? 'mark' : '', tippbar ? 'tippbar' : '', belegGesperrt ? 'gesperrt' : '', A.phase === 'belegMarkiert' && i !== b ? 'aus' : ''].filter(Boolean).join(' ');
     const inner = glossiert(satzHtml(t, i, i === b ? satzMark : null), t.glossar, !tippbar);
     return tippbar ? `<div class="${cls}" data-act="absatz" data-i="${i}" data-abs="${i}" role="button" tabindex="0"><span class="nr">Absatz ${i + 1}</span>${inner}</div>` : `<p class="${cls}" data-abs="${i}"><span class="nr">Absatz ${i + 1}</span>${inner}</p>`;
   }).join('');
@@ -846,9 +847,9 @@ function frageTeil(q, t) {
     case 'merksatz':
       return `${frage}<div class="blatt ja" data-ziel><div class="t">Merk dir:</div><p>${esc(q.merksatz)}</p><button class="weiter" data-act="merksatzWeiter">Zur Frage</button></div>`;
     case 'beleg':
-      return `${frage}<div class="blatt ja" data-ziel><div class="t ja">Richtig!</div><p><b>Wo steht das? Tippe den Absatz an.</b></p></div>`;
+      return `${frage}<div class="blatt ja" data-ziel><div class="t ja">Richtig!</div><p><b>Wo steht das? Tippe den Absatz an.</b></p>${belegZuSchnellHtml()}</div>`;
     case 'belegHinweis':
-      return `${frage}<div class="blatt nn" data-ziel><div class="t nn">Noch nicht.</div><p>${esc(q.belegHinweis)}</p><p><b>Tippe den Absatz an.</b></p></div>`;
+      return `${frage}<div class="blatt nn" data-ziel><div class="t nn">Noch nicht.</div><p>${esc(q.belegHinweis)}</p><p><b>Tippe den Absatz an.</b></p>${belegZuSchnellHtml()}</div>`;
     case 'belegMarkiert':
       return `${frage}<div class="blatt" data-ziel><p>${esc(q.belegHinweis)}</p><p><b>Er ist markiert. Tippe ihn an.</b></p></div>`;
     case 'aufloesung':
@@ -986,7 +987,7 @@ function antworten(id) {
   if (a.richtig) {
     A.ergebnis = A.versuch === 1 ? 'voll' : A.versuch === 2 ? 'hinweis' : 'leiter';
     if (A.geruest === 1 || A.versuch === 3) return karteFertig();
-    A.phase = 'beleg'; A.belegVersuch = 1; return zeigeKarte();
+    A.phase = 'beleg'; A.belegVersuch = 1; A.belegSeit = Date.now(); A.sperreWo = null; A.sperreBis = null; return zeigeKarte();
   }
   if (A.versuch >= 3) { A.phase = 'aufloesung'; A.ergebnis = 'aufloesung'; protokoll('lese_aufloesung', { karte: A.nr }); return zeigeKarte(); }
   A.hinweis = q.falsch[a.f].hinweis;
@@ -1014,12 +1015,34 @@ function belegAntwort(i) {
   const q = qAkt();
   const ok = i === q.beleg[0];
   if (A.phase === 'belegMarkiert' && !ok) return;
+  if (!ok && belegZuSchnell(i)) return;
   protokoll('lese_beleg', { karte: A.nr, versuch: A.belegVersuch, absatz: i, richtig: ok, ...(A.e ? { entscheidung: A.e.schluessel } : {}) });
   if (ok) return A.e ? eNachBeleg() : karteFertig();
   A.belegHinweis = true;
   if (A.belegVersuch === 1) { A.belegVersuch = 2; A.phase = 'belegHinweis'; }
   else { A.belegVersuch = 3; A.phase = 'belegMarkiert'; }
+  A.belegSeit = Date.now();
   zeigeKarte();
+}
+// Auftrag 84: Lesezeit beim Beleg-Schritt „Wo steht das?“ (auch in der Entscheidungskarte).
+// Ein falscher Tipp in den ersten 3 s ab dem Zeigen des Schritts (bzw. des Hinweises/der Markierung danach) zählt nicht:
+// Hinweis „Lies den Absatz, bevor du tippst.“, dann 3 s Sperre für falsche Tipps. Je Tipp-Stelle nur einmal; ein richtiger Tipp zählt immer.
+const belegKey = () => 'beleg#' + A.belegVersuch;
+function belegZuSchnell(i) {
+  const key = belegKey();
+  if (A.sperreWo === key) return !!A.sperreBis && Date.now() < A.sperreBis;   // schon einmal hier: in der Sperre nichts protokollieren, danach zählt der Tipp
+  const ms = Date.now() - (A.belegSeit || 0);
+  if (!A.belegSeit || ms >= KL.SCHNELL_MS) return false;
+  A.sperreWo = key; A.sperreBis = Date.now() + KL.SCHNELL_MS;
+  protokoll('lese_zu_schnell', { karte: A.nr, wo: A.e ? 'e_beleg' : 'beleg', absatz: i, beleg_versuch: A.belegVersuch, ms });
+  zeigeKarte();
+  setTimeout(() => { if (A && A.sperreWo === key && ansicht === 'karte') zeigeKarte(); }, KL.SCHNELL_MS + 50);
+  return true;
+}
+function belegZuSchnellHtml() {
+  if (!A || A.sperreWo !== belegKey()) return '';
+  const zu = A.sperreBis && Date.now() < A.sperreBis;
+  return `<div class="zu-schnell${zu ? ' sperre' : ''}" role="status"><b>Lies den Absatz, bevor du tippst.</b></div>`;
 }
 function karteFertig() {
   letzteKarte = A.nr;

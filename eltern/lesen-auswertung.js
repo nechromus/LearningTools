@@ -28,7 +28,8 @@ export function leseAuswertung(eintraege, { ab = null, bis = null, tagVon = (t) 
         break;
       case 'lese_lesestopp': r.schnell++; ts(e).stopp++; break;
       // Auftrag 76 (Archiv 0.14.0): falsche Antwort nach einem Fehler in unter 3 s, zählt nicht als Versuch
-      case 'lese_zu_schnell': r.zuSchnell++; ts(e).zuSchnell++; break;
+      // Auftrag 84 (Archiv 0.18.0): falscher Beleg-Tipp in unter 3 s (wo beleg | e_beleg), getrennt gezählt
+      case 'lese_zu_schnell': if (e.wo === 'beleg' || e.wo === 'e_beleg') { r.zuSchnellBeleg = (r.zuSchnellBeleg || 0) + 1; const d = ts(e); d.zuSchnellBeleg = (d.zuSchnellBeleg || 0) + 1; } else { r.zuSchnell++; ts(e).zuSchnell++; } break;
       case 'lese_nachschlagen': r.nachgeschlagen[e.wort] = (r.nachgeschlagen[e.wort] || 0) + 1; break;
       case 'lese_zurueckgelegt': r.zurueck++; break;
       case 'lese_karte_abbruch': r.abbruch++; break;
@@ -280,6 +281,7 @@ export function leseAblauf(k, q, t) {
         if (!e.richtig) r.push({ art: 'hinweis', titel: e.versuch >= 2 ? 'Hinweis, Absatz jetzt markiert' : 'Hinweis: „Noch nicht.“', text: wortlaut ? q.belegHinweis : null });
         break;
       case 'lese_zu_schnell': {
+        if (e.wo === 'beleg' || e.wo === 'e_beleg') { r.push({ art: 'stopp', t: e.t, titel: `Zu schnell beim Beleg: Absatz ${(e.absatz ?? 0) + 1} zählt nicht (nach ${sek(e.ms || 0)})`, zusatz: 'Hinweis „Lies den Absatz, bevor du tippst.“, dann 3 s warten', klein: true }); break; }
         if (e.wo === 'versuch3' && leiterAktiv && !merkGezeigt && wortlaut && q.merksatz) { r.push({ art: 'merk', titel: 'Merk dir', text: q.merksatz }); merkGezeigt = true; }
         const wo = { versuch2: '2. Antwort', versuch3: '3. Antwort', zf1: 'Zwischenfrage 1', zf2: 'Zwischenfrage 2' }[e.wo] || e.wo;
         const zfI = e.wo === 'zf1' ? 0 : e.wo === 'zf2' ? 1 : null;
@@ -329,7 +331,7 @@ export function entscheidungAblauf(k, t) {
         break;
       }
       case 'lese_lesestopp': r.push({ art: 'stopp', t: x.t, titel: 'Lesestopp (Antwort unter 3 s, kurz warten)', klein: true }); break;
-      case 'lese_zu_schnell': r.push({ art: 'stopp', t: x.t, titel: `Zu schnell: 2. Grund falsch nach ${sek(x.ms || 0)}, zählt nicht`, klein: true }); break;
+      case 'lese_zu_schnell': r.push({ art: 'stopp', t: x.t, titel: x.wo === 'e_beleg' ? `Zu schnell beim Beleg: Absatz ${(x.absatz ?? 0) + 1} zählt nicht (nach ${sek(x.ms || 0)})` : `Zu schnell: 2. Grund falsch nach ${sek(x.ms || 0)}, zählt nicht`, klein: true }); break;
       case 'lese_aufloesung': { const o = opt(wahl); r.push({ art: 'aufloesung', t: x.t, titel: 'Grund nicht gefunden, die App zeigt ihn', text: o && o.gruende ? o.gruende.richtig : null }); break; }
       case 'lese_beleg': r.push({ art: 'beleg', t: x.t, titel: `Wo steht das? Absatz ${x.absatz + 1}`, ok: !!x.richtig, zusatz: x.richtig ? 'richtig' : 'falsch', klein: true }); break;
       case 'lese_nachschlagen': r.push({ art: 'wort', t: x.t, titel: `Wort nachgeschlagen: „${x.wort}“`, klein: true }); break;
