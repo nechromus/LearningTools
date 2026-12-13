@@ -17,7 +17,7 @@ import * as EN from './entscheidung.js';
 import { allesNeuLaden } from '../js/neuladen.js';
 import * as FB from '../js/feedback.js';
 
-export const LESE_VERSION = '0.20.0';
+export const LESE_VERSION = '0.20.1';
 // Messpunkte Ladezeit (21.11.): Start, Hochladen, Inhalt, Abschicken. Testgeräte laden keine Messung hoch.
 M.init({ app: 'lesen', version: LESE_VERSION });
 const KEY = 'archiv-v1', LOG_KEY = 'archiv-v1-log';
@@ -609,13 +609,15 @@ function weiterLesen() {
   protokoll('lese_absatz', { karte: A.nr, absatz: a.i, woerter: a.woerter, sperre_ms: a.sperre, ms: Date.now() - a.seit });
   if (A.abs.n >= A.abs.gesamt) {
     A.abs.fertig = true; A.abs.akt = null; A.gezeigt = Date.now();
-    protokoll('lese_text_fertig', { karte: A.nr, ms_gesamt: Date.now() - A.start });
+    const nl = nlFelder();
+    protokoll('lese_text_fertig', { karte: A.nr, ms_gesamt: Date.now() - A.start, hoch_mal: nl.hoch_mal, hoch_px: nl.hoch_px });
     return zeigeKarte();
   }
   A.abs.n += 1;
   absatzZeigen(t, A.abs.n - 1);
   zeigeKarte(false, false);
   const el = document.querySelector(`[data-abs="${A.abs.n - 1}"]`);
+  nlAppScroll();
   if (el) el.scrollIntoView({ block: 'start', behavior: 'smooth' });
 }
 const absatzweiseLaeuft = () => !!(A && A.abs && !A.abs.fertig);
@@ -712,7 +714,7 @@ function eGrundAntwort(id) {
   if (zuSchnellPruefen(a.richtig, id)) return;
   const ms = Date.now() - A.gezeigt;
   A.antwortGegeben = true;
-  protokoll('lese_versuch', { karte: A.nr, versuch: A.versuch, gezeigt: A.zug.map(x => x.id), gewaehlt: id, richtig: a.richtig, ms, entscheidung: A.e.schluessel, wahl_e: A.e.wahl });
+  protokoll('lese_versuch', { karte: A.nr, versuch: A.versuch, gezeigt: A.zug.map(x => x.id), gewaehlt: id, richtig: a.richtig, ms, entscheidung: A.e.schluessel, wahl_e: A.e.wahl, ...nlFelder() });
   if (a.richtig) { A.e.lauf = { grundVersuche: A.versuch, grundRichtig: true }; return eNachGrund(); }
   if (A.versuch >= 2) { A.e.lauf = { grundVersuche: 2, grundRichtig: false }; A.phase = 'e_grundZeigen'; protokoll('lese_aufloesung', { karte: A.nr }); return zeigeKarte(); }
   A.hinweis = a.hinweis;
@@ -872,16 +874,66 @@ function zeigeKarte(nachOben = false, scrollen = true) {
     ${absatzweiseLaeuft() ? weiterLesenHtml() : frageTeil(q, t)}
   </div>`;
   bilderEinsetzen();
+  if (nachOben || scrollen) nlAppScroll();
   if (nachOben) window.scrollTo(0, 0);
   else if (scrollen) { const z = document.querySelector('[data-ziel]'); if (z) z.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }
   if (A.phase === 'stopp') stoppBalken();
   if (absatzweiseLaeuft()) absatzKnopf();
   gelesenBeobachten();
+  nlBeobachten();
 }
 function weiterLesenHtml() {
   const letzter = A.abs.n >= A.abs.gesamt, frei = A.abs.akt && Date.now() >= A.abs.akt.bis;
   return `<button class="weiter weiter-lesen${frei ? ' frei' : ''}" id="weiter-lesen" data-act="weiterLesen"${frei ? '' : ' disabled'}><i aria-hidden="true"></i><span>${letzter ? 'Zur Frage' : 'Weiter lesen'}</span></button>`;
 }
+// ---------- Nachlesen messen (Wunsch Vater 13.12.) ----------
+// Seit der Frage bzw. der letzten Antwort: welche Absätze mindestens 1 s im Bild waren (mindestens zur Hälfte oder das halbe Bild füllend)
+// und wie oft nach oben gescrollt wurde (Bewegung von mindestens 80 px; Scrollen durch die App zählt nicht).
+// Beim Lesen (absatzweise) zählt das Hochscrollen bis „Zur Frage“ und steht in lese_text_fertig.
+const NL_MS = 1000, NL_PX = 80;
+let nlBeob = null;
+const nlNeu = () => ({ ms: {}, sicht: {}, hoch: 0, hochPx: 0, ign: 0 });
+function nlStand() { if (A && !A.nl) A.nl = nlNeu(); return A && A.nl; }
+function nlFlush() {
+  const n = A && A.nl; if (!n) return;
+  const jetzt = Date.now();
+  for (const [i, t0] of Object.entries(n.sicht)) { n.ms[i] = (n.ms[i] || 0) + jetzt - t0; n.sicht[i] = jetzt; }
+}
+// Felder für das Protokoll; danach neu zählen
+function nlFelder() {
+  const n = nlStand(); if (!n) return {};
+  nlFlush();
+  const gesehen = Object.entries(n.ms).filter(([, ms]) => ms >= NL_MS).map(([i]) => Number(i)).sort((a, b) => a - b);
+  const r = { hoch_mal: n.hoch, hoch_px: Math.round(n.hochPx), nachgelesen: gesehen };
+  const sicht = n.sicht; A.nl = nlNeu(); for (const i of Object.keys(sicht)) A.nl.sicht[i] = Date.now();
+  return r;
+}
+function nlBeobachten() {
+  if (nlBeob) { nlFlush(); nlBeob.disconnect(); nlBeob = null; }
+  if (!A || A.phase === 'fertig' || typeof IntersectionObserver === 'undefined') return;
+  const n = nlStand(); n.sicht = {};
+  nlBeob = new IntersectionObserver((eintraege) => {
+    const m = A && A.nl; if (!m) return;
+    for (const e of eintraege) {
+      const i = e.target.dataset.abs, an = e.isIntersecting && (e.intersectionRatio >= 0.5 || e.intersectionRect.height >= 0.5 * window.innerHeight);
+      if (an && m.sicht[i] == null) m.sicht[i] = Date.now();
+      else if (!an && m.sicht[i] != null) { m.ms[i] = (m.ms[i] || 0) + Date.now() - m.sicht[i]; delete m.sicht[i]; }
+    }
+  }, { threshold: [0, 0.25, 0.5, 0.75, 1] });
+  document.querySelectorAll('[data-abs]').forEach(el => nlBeob.observe(el));
+}
+let nlY = window.scrollY, nlZug = 0, nlTimer = null;
+window.addEventListener('scroll', () => {
+  const y = window.scrollY, d = nlY - y; nlY = y;
+  const n = ansicht === 'karte' && A && A.phase !== 'fertig' ? nlStand() : null;
+  if (!n || Date.now() < n.ign) { nlZug = 0; return; }
+  if (d > 0) { nlZug += d; n.hochPx += d; }
+  clearTimeout(nlTimer);
+  nlTimer = setTimeout(() => { if (nlZug >= NL_PX && A && A.nl) A.nl.hoch += 1; nlZug = 0; }, 250);
+}, { passive: true });
+// Scrollen durch die App (zur Frage, nach oben) nicht mitzählen
+function nlAppScroll() { const n = nlStand(); if (n) n.ign = Date.now() + 900; }
+
 // Auftrag 66 („gut“): bis zu welchem Absatz der Text vor der ersten Antwort zu sehen war (mindestens zur Hälfte im Bild oder das halbe Bild füllend)
 let absBeob = null;
 function gelesenBeobachten() {
@@ -1082,7 +1134,7 @@ function antworten(id) {
     A.gelesenGeloggt = true;
     protokoll('lese_gelesen_bis', { karte: A.nr, absatz_max: A.absMax ?? null, absaetze: INH.texte[A.text].absaetze.length, beleg: q.beleg[0], ms_bis_antwort: Date.now() - A.start });
   }
-  protokoll('lese_versuch', { karte: A.nr, versuch: A.versuch, gezeigt: A.zug.map(x => x.id), gewaehlt: id, richtig: a.richtig, ...(a.richtig ? {} : { fehlertyp: q.falsch[a.f].fehlertyp }), ms, abstand: A.zugAbstand, wortfallen: A.zugWortfallen });
+  protokoll('lese_versuch', { karte: A.nr, versuch: A.versuch, gezeigt: A.zug.map(x => x.id), gewaehlt: id, richtig: a.richtig, ...(a.richtig ? {} : { fehlertyp: q.falsch[a.f].fehlertyp }), ms, abstand: A.zugAbstand, wortfallen: A.zugWortfallen, ...nlFelder() });
   if (a.richtig) {
     A.ergebnis = A.versuch === 1 ? 'voll' : A.versuch === 2 ? 'hinweis' : 'leiter';
     if (A.geruest === 1 || A.versuch === 3) return karteFertig();
@@ -1104,7 +1156,7 @@ function naechsterVersuch(abstand) {
 function zfAntwort(ok) {
   const zf = INH.fragen[A.frage].zf[A.zfNr];
   if (zuSchnellPruefen(ok, ok ? 'ja' : 'nein')) return;
-  protokoll('lese_zf', { karte: A.nr, nr: A.zfNr + 1, richtig: ok, ms: Date.now() - A.gezeigt });
+  protokoll('lese_zf', { karte: A.nr, nr: A.zfNr + 1, richtig: ok, ms: Date.now() - A.gezeigt, ...nlFelder() });
   if (ok) { A.phase = 'merksatz'; return zeigeKarte(); }
   if (A.zfNr === 0) { A.phase = 'leiterHinweis'; return zeigeKarte(); }
   A.phase = 'leiterHinweis'; A.zfZweiterFehler = true; zeigeKarte();
@@ -1115,7 +1167,7 @@ function belegAntwort(i) {
   const ok = i === q.beleg[0];
   if (A.phase === 'belegMarkiert' && !ok) return;
   if (!ok && belegZuSchnell(i)) return;
-  protokoll('lese_beleg', { karte: A.nr, versuch: A.belegVersuch, absatz: i, richtig: ok, ...(A.e ? { entscheidung: A.e.schluessel } : {}) });
+  protokoll('lese_beleg', { karte: A.nr, versuch: A.belegVersuch, absatz: i, richtig: ok, ...(A.e ? { entscheidung: A.e.schluessel } : {}), ...nlFelder() });
   if (ok) return A.e ? eNachBeleg() : karteFertig();
   A.belegHinweis = true;
   if (A.belegVersuch === 1) { A.belegVersuch = 2; A.phase = 'belegHinweis'; }

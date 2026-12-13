@@ -10,12 +10,20 @@ export const typName = (t) => TYP_NAMEN[t] || t;
 export const ANTWORT_TEXT = { gleich: 'Mehr davon', art: 'Andere Geschichte derselben Art', anders: 'Lieber etwas ganz anderes', weiss_nicht: 'Weiß nicht' };
 
 // eintraege: Ereignisse der Lese-App (mit geraet), beliebig sortiert. ab: erster Tag (JJJJ-MM-TT, lokal) oder null.
+// Wunsch Vater 13.12. (Archiv 0.20.1): vor einer Antwort zurückgescrollt und Absätze angesehen
+export function nachlesenText(e, belegIdx = null) {
+  if (!e || e.hoch_mal == null) return '';
+  const abs = (e.nachgelesen || []).map(i => i + 1);
+  const teile = [e.hoch_mal ? `${e.hoch_mal}-mal hochgescrollt` : 'nicht hochgescrollt'];
+  if (abs.length) teile.push(`angesehen: Absatz ${abs.join(', ')}${belegIdx != null && (e.nachgelesen || []).includes(belegIdx) ? ' (mit Antwort-Absatz)' : ''}`);
+  return teile.join(' · ');
+}
 const median = (l) => { const d = l.slice().sort((a, b) => a - b); return d.length ? (d.length % 2 ? d[(d.length - 1) / 2] : (d[d.length / 2 - 1] + d[d.length / 2]) / 2) : null; };
 export function leseAuswertung(eintraege, { ab = null, bis = null, tagVon = (t) => String(t).slice(0, 10) } = {}) {
   const liste = (eintraege || []).filter(e => e && e.t && String(e.typ || '').startsWith('lese_') && (!ab || tagVon(e.t) >= ab) && (!bis || tagVon(e.t) <= bis))
     .sort((a, b) => a.t < b.t ? -1 : a.t > b.t ? 1 : 0);
   const r = { karten: 0, folge: { n: 0, voll: 0 }, ergebnis: { voll: 0, hinweis: 0, leiter: 0, aufloesung: 0 }, lohnSek: 0, sekunden: 0, schnell: 0, ersteVersuche: 0, ersteSchnell: 0,
-    typen: {}, stufen: {}, stories: {}, nachgeschlagen: {}, zurueck: 0, wuensche: [], tage: {}, letzte: null, falsch: {}, falschN: 0, tagSchnell: {}, tempo: {}, zuSchnell: 0, abbruch: 0, dauern: [], beleg: { n: 0, erst: 0 }, gelesen: { n: 0, belegGesehen: 0 } };
+    typen: {}, stufen: {}, stories: {}, nachgeschlagen: {}, zurueck: 0, wuensche: [], tage: {}, letzte: null, falsch: {}, falschN: 0, tagSchnell: {}, tempo: {}, nachlesen: { n: 0, hoch: 0 }, zuSchnell: 0, abbruch: 0, dauern: [], beleg: { n: 0, erst: 0 }, gelesen: { n: 0, belegGesehen: 0 } };
   const ts = (e) => { const k = tagVon(e.t); return r.tagSchnell[k] || (r.tagSchnell[k] = { erste: 0, schnell: 0, stopp: 0, zuSchnell: 0 }); };
   const start = {};                         // geraet|karte → lese_karte_start
   let letzteStory = null;
@@ -25,6 +33,7 @@ export function leseAuswertung(eintraege, { ab = null, bis = null, tagVon = (t) 
       case 'lese_karte_start': start[k] = e; if (e.story) letzteStory = e.story; break; // Fragetyp in `fragetyp` (seit 0.5.0; `typ` ist der Name des Ereignisses)
       case 'lese_versuch':
         if (e.versuch === 1) { r.ersteVersuche++; const d = ts(e); d.erste++; if (e.ms < 3000) { r.ersteSchnell++; d.schnell++; } }
+        if (e.versuch === 1 && e.hoch_mal != null && !e.entscheidung) { r.nachlesen.n++; if (e.hoch_mal > 0) r.nachlesen.hoch++; }
         if (e.richtig === false) { const ft = e.fehlertyp || 'ohne Typ'; r.falsch[ft] = (r.falsch[ft] || 0) + 1; r.falschN++; }
         break;
       case 'lese_lesestopp': r.schnell++; ts(e).stopp++; break;
@@ -245,7 +254,7 @@ export function leseAblauf(k, q, t) {
         r.push({ art: 'lesen', t: e.t, titel: `Absatz ${(e.absatz ?? 0) + 1} gelesen: ${sek(e.ms || 0)}`, zusatz: `${e.woerter ?? '?'} Wörter · „Weiter lesen“ frei nach ${sek(e.sperre_ms || 0)}`, klein: true });
         break;
       case 'lese_text_fertig':
-        r.push({ art: 'lesen', t: e.t, titel: `Text gelesen in ${sek(e.ms_gesamt || 0)}`, text: s.woerter && e.ms_gesamt ? `etwa ${Math.round(s.woerter / (e.ms_gesamt / 60000))} Wörter je Minute` : null, klein: true });
+        r.push({ art: 'lesen', t: e.t, titel: `Text gelesen in ${sek(e.ms_gesamt || 0)}`, text: s.woerter && e.ms_gesamt ? `etwa ${Math.round(s.woerter / (e.ms_gesamt / 60000))} Wörter je Minute` : null, zusatz: e.hoch_mal ? `beim Lesen ${e.hoch_mal}-mal hochgescrollt` : '', klein: true });
         break;
       case 'lese_nachschlagen': {
         const erkl = t && t.glossar ? t.glossar[e.wort] : null;
@@ -257,7 +266,7 @@ export function leseAblauf(k, q, t) {
         const txt = (id) => wortlaut ? antwortText(q, id) : null;
         const andere = (e.gezeigt || []).filter(id => id !== e.gewaehlt).map(id => ({ id, t: txt(id), richtig: id.startsWith('r') }));
         r.push({ art: 'antwort', t: e.t, titel: `${e.versuch}. Antwort nach ${sek(e.ms || 0)}`, text: txt(e.gewaehlt) ? `„${txt(e.gewaehlt)}“` : e.gewaehlt, ok: !!e.richtig,
-          zusatz: [e.richtig ? 'richtig' : (e.fehlertyp || 'falsch'), e.abstand ? `Abstand ${e.abstand}` : '', e.wortfallen ? `${e.wortfallen} Wortfalle${e.wortfallen > 1 ? 'n' : ''} gezeigt` : ''].filter(Boolean).join(' · '),
+          zusatz: [e.richtig ? 'richtig' : (e.fehlertyp || 'falsch'), e.abstand ? `Abstand ${e.abstand}` : '', e.wortfallen ? `${e.wortfallen} Wortfalle${e.wortfallen > 1 ? 'n' : ''} gezeigt` : '', nachlesenText(e, b != null ? b - 1 : null)].filter(Boolean).join(' · '),
           andere: wortlaut ? andere : [] });
         letzterFalsch = e.richtig ? null : e;
         if (!e.richtig && e.versuch === 1) {
@@ -289,7 +298,7 @@ export function leseAblauf(k, q, t) {
         break;
       case 'lese_beleg':
         if (e.versuch === 1) r.push({ art: 'beleg-frage', titel: '„Richtig! Wo steht das? Tippe den Absatz an.“', klein: true });
-        r.push({ art: 'beleg', t: e.t, titel: `Beleg: Absatz ${e.absatz + 1}`, ok: !!e.richtig, zusatz: e.richtig ? 'richtig' : (b ? `richtig wäre Absatz ${b}` : 'falsch'), klein: true });
+        r.push({ art: 'beleg', t: e.t, titel: `Beleg: Absatz ${e.absatz + 1}`, ok: !!e.richtig, zusatz: [e.richtig ? 'richtig' : (b ? `richtig wäre Absatz ${b}` : 'falsch'), nachlesenText(e)].filter(Boolean).join(' · '), klein: true });
         if (!e.richtig) r.push({ art: 'hinweis', titel: e.versuch >= 2 ? 'Hinweis, Absatz jetzt markiert' : 'Hinweis: „Noch nicht.“', text: wortlaut ? q.belegHinweis : null });
         break;
       case 'lese_zu_schnell': {

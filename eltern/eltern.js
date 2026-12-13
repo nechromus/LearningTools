@@ -32,7 +32,7 @@ import * as EN from '../lesen/entscheidung.js';
 import { allesNeuLaden } from '../js/neuladen.js';
 import * as TWE from './themenwahl-eltern.js';
 
-export const ELTERN_VERSION = '1.87.0';
+export const ELTERN_VERSION = '1.87.1';
 const KEY = 'eltern-v1';
 const MIN_APP = '1.4.0'; // ab dieser Version übernimmt die Übungs-App Einstellungen aus der Ferne
 
@@ -2627,6 +2627,7 @@ function lesenSeite() {
       <dl class="lv-zeilen lz-mehr">
         ${r.beleg.n ? `<dt>Beleg sofort richtig</dt><dd>${pz(r.beleg.erst, r.beleg.n)} % <span class="gedaempft">(${r.beleg.erst} von ${r.beleg.n})</span></dd>` : ''}
         ${r.gelesen.n ? `<dt>Beleg-Absatz gesehen</dt><dd>${pz(r.gelesen.belegGesehen, r.gelesen.n)} % <span class="gedaempft">vor der 1. Antwort (${r.gelesen.belegGesehen} von ${r.gelesen.n})</span></dd>` : ''}
+        ${r.nachlesen && r.nachlesen.n ? `<dt>Vor der 1. Antwort hochgescrollt</dt><dd>${pz(r.nachlesen.hoch, r.nachlesen.n)} % <span class="gedaempft">(${r.nachlesen.hoch} von ${r.nachlesen.n} Fragen)</span></dd>` : ''}
         ${r.dauerMedian != null ? `<dt>Dauer je Karte</dt><dd>${leMin(r.dauerMedian)} <span class="gedaempft">(Median)</span></dd>` : ''}
         <dt>Abgebrochen</dt><dd>${r.abbruch} <span class="gedaempft">von ${r.karten + r.abbruch} begonnenen Karten${r.karten + r.abbruch ? ` (${pz(r.abbruch, r.karten + r.abbruch)} %)` : ''}</span></dd>
       </dl>`
