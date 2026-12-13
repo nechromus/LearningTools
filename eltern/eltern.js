@@ -32,7 +32,7 @@ import * as EN from '../lesen/entscheidung.js';
 import { allesNeuLaden } from '../js/neuladen.js';
 import * as TWE from './themenwahl-eltern.js';
 
-export const ELTERN_VERSION = '1.87.1';
+export const ELTERN_VERSION = '1.88.0';
 const KEY = 'eltern-v1';
 const MIN_APP = '1.4.0'; // ab dieser Version übernimmt die Übungs-App Einstellungen aus der Ferne
 
@@ -693,7 +693,7 @@ function bgHatEntwurf(id) {
 }
 function bgUe(e, nr) { return e.uebungen[nr] || (e.uebungen[nr] = { ergebnis: 'klappt', chips: [], notiz: '', fotos: [] }); }
 // Ergebnis bewusst gewählt? (Wunsch Vater 11.11.: nichts vorauswählen; abgeschicktes Feedback gilt als gewählt)
-const bgGewaehlt = (e, nr) => { const u = e.uebungen[nr]; return !!(e.ausFeedback || (u && (u.gewaehlt || u.ergebnis !== 'klappt'))); };
+const bgGewaehlt = (e, nr) => { const u = e.uebungen[nr]; if (u && u.teile && !e.ausFeedback) return !!u.mcFertig; return !!(e.ausFeedback || (u && (u.gewaehlt || u.ergebnis !== 'klappt'))); };
 const bgFehlend = (id) => { const e = bgEntwurf(id); return bgNummern(id).filter(nr => !bgGewaehlt(e, nr)); };
 // Nur Ansehen legt keinen Zwischenstand an: „gesehen“ kommt erst mit der ersten Änderung auf das Gerät
 function bgGesehen(id, nr) { const e = bgEntwurf(id); if (!e.gesehen.includes(nr)) { e.gesehen.push(nr); if (e.geaendert) { try { localStorage.setItem(bgKey(id), JSON.stringify(e)); } catch (x) {} } } }
@@ -1063,9 +1063,9 @@ function bogenKachel() {
     const amp = A.bogenAmpel(b, fb);
     const probleme = fb ? amp.filter(u => u.ergebnis === 'mit Hilfe' || u.ergebnis === 'nicht verstanden') : [];
     oben = `<a class="bgk-heute" href="#boegen/${encodeURIComponent(b.id)}"><span class="bgk-titel"><span class="kachel-label">${b.datum === heute ? 'Heute' : 'Als Nächstes · ' + wochentag(b.datum) + ' ' + datumKurz(b.datum)}</span><b>${esc(bgTitel(b.id))}</b><span class="klein gedaempft">${esc(String(b.titel || '').split(' · ').slice(2).join(' · '))}</span></span>${status}</a>
-      ${fb ? `${ampelHtml(amp)}
+      ${fb ? `${ampelHtml(amp)}${(() => { const z = A.mcZusammenfassung(b, fb); return z ? `<p class="bgk-meta klein"><b>Mini-Check: ${z.richtig} von ${z.gesamt} allein richtig</b></p>` : ''; })()}
         <p class="bgk-meta klein">${[fb.anfang ? 'Anfang: ' + fb.anfang : '', fb.stimmung ? 'Stimmung: ' + fb.stimmung : '', fb.hinweisblatt ? 'Hinweisblatt: ' + fb.hinweisblatt : '', fb.formelsammlung ? 'Formelsammlung: ' + fb.formelsammlung : '', t ? `Dauer: <span class="${t.quelle === 'geschaetzt' ? 'gesch' : ''}">${minTxt(t.minuten, t.quelle === 'geschaetzt')}</span> (${QUELLE_TEXT[t.quelle]})` : ''].filter(Boolean).join(' · ')}</p>
-        ${probleme.length ? `<div class="bgk-probleme">${probleme.map(u => `<a href="#boegen/${encodeURIComponent(b.id)}/${encodeURIComponent(u.nr)}" class="bgk-pz"><i class="bgk-p a-${A.AMPEL[u.ergebnis]}"></i><span><b>${esc(u.nr)} · ${esc(u.titel)}</b>${u.notiz ? `<span class="klein gedaempft block">${esc(u.notiz.split(/\s+/).slice(0, 10).join(' '))}${u.notiz.split(/\s+/).length > 10 ? ' …' : ''}</span>` : ''}</span><span class="klein">${esc(u.ergebnis)}</span></a>`).join('')}</div>` : ''}` : zeitBox(b.id, true)}`;
+        ${probleme.length ? `<div class="bgk-probleme">${probleme.map(u => `<a href="#boegen/${encodeURIComponent(b.id)}/${encodeURIComponent(u.nr)}" class="bgk-pz"><i class="bgk-p a-${A.AMPEL[u.ergebnis]}"></i><span><b>${esc(u.nr)} · ${esc(u.titel)}</b>${u.notiz ? `<span class="klein gedaempft block">${esc(u.notiz.split(/\s+/).slice(0, 10).join(' '))}${u.notiz.split(/\s+/).length > 10 ? ' …' : ''}</span>` : ''}</span><span class="klein">${esc(u.ergebnis)}</span>${u.teile ? `<span class="klein gedaempft block">${esc(A.mcText(u.teile, u.mcTeile))}</span>` : ''}</a>`).join('')}</div>` : ''}` : zeitBox(b.id, true)}`;
   }
   const wb = sortiert.filter(x => woche.includes(x.datum));
   const wZeilen = wb.map(x => { const fb = BG.fb[x.id], t = zeitVon(x);
@@ -1244,12 +1244,35 @@ function ueKarte(id, nr, kompakt) {
   return `${x.bilder && x.bilder.auf ? `<div class="bg-aufgabe"><div class="bg-a-auf"><span class="bg-a-lbl">Aufgabe</span>${bild('auf')}</div>
     <div class="bg-a-loes${loesAn ? ' an' : ''}">${loesAn ? `<span class="bg-a-lbl">Lösung</span>${bild('loes')}` : ''}${x.bilder.loes ? loesKnopf : ''}</div></div>` : ''}
     <div class="bg-bewertung">${x.neu ? '<div class="bg-neu">Neu auf diesem Bogen. Wie kam es an?</div>' : ''}
-    <div class="bg-gruppe bg-erg-gruppe${gew ? '' : ' bg-erg-fehlt'}"><span class="bg-lbl">Ergebnis${x.bonusTeile ? ' ohne Bonus' : ''}${gew ? '' : '<span class="bg-erg-fehlt-text"> · bitte wählen</span>'}</span><div class="bg-seg bg-erg" style="grid-template-columns:repeat(2,minmax(0,1fr))" role="group">${A.BOGEN_ERGEBNISSE.map(v => `<button data-act="bgErg" data-id="${esc(id)}" data-nr="${esc(nr)}" data-v="${esc(v)}" data-erg="${esc(v)}" aria-pressed="${gew && u.ergebnis === v}">${esc(v)}</button>`).join('')}</div></div>
+    ${x.mcTeile ? mcBlock(id, nr, u, x, gew) : `<div class="bg-gruppe bg-erg-gruppe${gew ? '' : ' bg-erg-fehlt'}"><span class="bg-lbl">Ergebnis${x.bonusTeile ? ' ohne Bonus' : ''}${gew ? '' : '<span class="bg-erg-fehlt-text"> · bitte wählen</span>'}</span><div class="bg-seg bg-erg" style="grid-template-columns:repeat(2,minmax(0,1fr))" role="group">${A.BOGEN_ERGEBNISSE.map(v => `<button data-act="bgErg" data-id="${esc(id)}" data-nr="${esc(nr)}" data-v="${esc(v)}" data-erg="${esc(v)}" aria-pressed="${gew && u.ergebnis === v}">${esc(v)}</button>`).join('')}</div></div>`}
     ${bonus}
     <div class="bg-gruppe"><span class="bg-lbl">Beobachtungen</span><div class="bg-chips">${A.BOGEN_CHIPS.map(c => `<button class="bg-chip" data-act="bgChip" data-id="${esc(id)}" data-nr="${esc(nr)}" data-v="${esc(c)}" aria-pressed="${u.chips.includes(c)}">${esc(c)}</button>`).join('')}</div></div>
     <label class="bg-gruppe"><span class="bg-lbl">Notiz</span><textarea class="bg-text" data-id="${esc(id)}" data-nr="${esc(nr)}" rows="${kompakt ? 2 : 3}" placeholder="Was ist dir aufgefallen? Diktieren: Mikrofon auf der Tastatur">${esc(u.notiz || '')}</textarea></label>
     <div class="bg-fotos">${u.fotos.map((p, i) => `<span class="bg-foto-mini">${p.data ? `<img src="${p.data}" alt="Foto ${i + 1}">` : `<span class="klein">Foto ${i + 1} gespeichert</span>`}<button class="bg-foto-weg" data-act="bgFotoWeg" data-id="${esc(id)}" data-nr="${esc(nr)}" data-i="${i}" aria-label="Foto entfernen">✕</button></span>`).join('')}
       <label class="bg-foto-neu">＋ Foto<input type="file" accept="image/*" class="bg-foto" data-id="${esc(id)}" data-nr="${esc(nr)}" hidden></label></div></div>`;
+}
+// Mini-Check (Auftrag 87): je Teilaufgabe „Allein“ (✓ / ✗ / leer), bei ✗ oder leer „Danach“
+const MC_KNOPF = { richtig: '✓ richtig', falsch: '✗ falsch', leer: 'leer' };
+function mcBlock(id, nr, u, x, gew) {
+  const t = u.teile || {};
+  return `<div class="bg-gruppe bg-mc${gew ? '' : ' bg-erg-fehlt'}"><span class="bg-lbl">Mini-Check je Teilaufgabe${gew ? '' : '<span class="bg-erg-fehlt-text"> · bitte wählen</span>'}</span>
+    <p class="bg-mc-hinweis">Erst allein rechnen lassen, dann abhaken. Hilfe erst danach.</p>
+    ${x.mcTeile.map(l => { const a = t[l] || {}, fertig = A.mcTeilFertig(a);
+      return `<div class="bg-mc-teil${fertig ? '' : ' offen'}"><b class="bg-mc-l">${esc(l)}</b>
+        <div class="bg-mc-zeile"><span class="klein gedaempft">Allein</span><div class="bg-seg bg-erg" style="grid-template-columns:repeat(3,minmax(0,1fr))" role="group">${A.MC_ALLEIN.map(v => `<button data-act="bgMcAllein" data-id="${esc(id)}" data-nr="${esc(nr)}" data-l="${esc(l)}" data-v="${esc(v)}" data-erg="${v === 'richtig' ? 'klappt' : v === 'falsch' ? 'nicht verstanden' : 'ausgelassen'}" aria-pressed="${a.allein === v}">${MC_KNOPF[v]}</button>`).join('')}</div></div>
+        ${a.allein && a.allein !== 'richtig' ? `<div class="bg-mc-zeile"><span class="klein gedaempft">Danach</span><div class="bg-seg bg-erg" style="grid-template-columns:repeat(2,minmax(0,1fr))" role="group">${A.MC_DANACH.map(v => `<button data-act="bgMcDanach" data-id="${esc(id)}" data-nr="${esc(nr)}" data-l="${esc(l)}" data-v="${esc(v)}" data-erg="${esc(v)}" aria-pressed="${a.danach === v}">${v === 'mit Hilfe' ? 'mit Hilfe verstanden' : v}</button>`).join('')}</div></div>` : ''}</div>`; }).join('')}
+    ${gew ? `<p class="klein gedaempft">Ergebnis der Übung: <b>${esc(u.ergebnis)}</b></p>` : ''}</div>`;
+}
+function mcSetzen(id, nr, l, feld, v) {
+  const e = bgEntwurf(id), u = bgUe(e, nr), x = bgUeInfo(id, nr) || {};
+  u.teile = u.teile || {};
+  const t = u.teile[l] = { ...(u.teile[l] || {}) };
+  if (feld === 'allein') { t.allein = t.allein === v ? undefined : v; if (t.allein === 'richtig' || !t.allein) delete t.danach; }
+  else t.danach = t.danach === v ? undefined : v;
+  if (!t.allein) delete u.teile[l];
+  u.ergebnis = A.mcErgebnis(u.teile) || 'klappt';
+  u.mcFertig = A.mcFertig(u.teile, x.mcTeile || []);
+  bgSichern(id, e);
 }
 function bgSpeichernKnopf(id) {
   return `${BG.meldung ? `<p class="meldung ${BG.meldung.art}">${esc(BG.meldung.text)}</p>` : ''}<button class="knopf haupt breit" data-act="bgSpeichern" data-id="${esc(id)}"${BG.speichert ? ' disabled' : ''}>${BG.speichert ? 'Wird gespeichert …' : 'Speichern und an den Chat geben'}</button>`;
@@ -1304,7 +1327,8 @@ function bogenEnde(id) {
   return `<div class="seite schmal-inhalt bg-schritt bg-wisch" data-vor="${zurueck}"><a class="zurueck" href="${zurueck}">‹ ${nrn.length ? 'Übung ' + esc(nrn[nrn.length - 1]) : 'Allgemein'}</a><h1>${bgGesperrt(id) ? 'Überblick' : 'Fertig?'}</h1><p class="klein gedaempft">Schritt 3 von 3 · Überblick</p>
     ${bgLeiste(id, 'ende')}${bgAbgeschickt(id)}
     ${!bgGesperrt(id) && bgFehlend(id).length ? `<div class="bg-warn-fehlt"><b>Noch kein Ergebnis bei ${bgFehlend(id).length === 1 ? 'Übung' : 'den Übungen'} ${bgFehlend(id).map(n => `<a href="#boegen/${encodeURIComponent(id)}/${encodeURIComponent(n)}">${esc(n)}</a>`).join(', ')}.</b> Bitte noch auswählen. Ohne Auswahl zählt eine Übung als „klappt“.</div>` : ''}
-    <section class="karte liste-karte">${nrn.map(nr => { const u = e.uebungen[nr] || { ergebnis: 'klappt', chips: [], notiz: '' }, x = bgUeInfo(id, nr) || {}, gew = bgGewaehlt(e, nr); return `<a class="zeile bg-ueb" href="#boegen/${encodeURIComponent(id)}/${encodeURIComponent(nr)}"><span class="zeile-haupt">${esc(nr)}${x.titel ? ' · ' + esc(x.titel) : ''}<span class="klein gedaempft block">${[u.bonus ? 'Bonus: ' + u.bonus.ergebnis : '', u.chips.length ? u.chips.join(', ') : '', u.notiz ? 'Notiz' : '', u.fotos && u.fotos.length ? u.fotos.length + ' Foto' + (u.fotos.length > 1 ? 's' : '') : ''].filter(Boolean).join(' · ')}</span></span>${gew ? `<span class="bg-pill" data-erg="${esc(u.ergebnis)}">${esc(u.ergebnis)}</span>` : '<span class="bg-pill bg-pill-fehlt">noch offen</span>'}</a>`; }).join('')}</section>
+    <section class="karte liste-karte">${nrn.map(nr => { const u = e.uebungen[nr] || { ergebnis: 'klappt', chips: [], notiz: '' }, x = bgUeInfo(id, nr) || {}, gew = bgGewaehlt(e, nr); return `<a class="zeile bg-ueb" href="#boegen/${encodeURIComponent(id)}/${encodeURIComponent(nr)}"><span class="zeile-haupt">${esc(nr)}${x.titel ? ' · ' + esc(x.titel) : ''}<span class="klein gedaempft block">${[u.teile && x.mcTeile ? 'Mini-Check: ' + A.mcText(u.teile, x.mcTeile) : '', u.bonus ? 'Bonus: ' + u.bonus.ergebnis : '', u.chips.length ? u.chips.join(', ') : '', u.notiz ? 'Notiz' : '', u.fotos && u.fotos.length ? u.fotos.length + ' Foto' + (u.fotos.length > 1 ? 's' : '') : ''].filter(Boolean).join(' · ')}</span></span>${gew ? `<span class="bg-pill" data-erg="${esc(u.ergebnis)}">${esc(u.ergebnis)}</span>` : '<span class="bg-pill bg-pill-fehlt">noch offen</span>'}</a>`; }).join('')}</section>
+    ${(() => { const z = A.mcZusammenfassung(BG.boegen[id], { uebungen: e.uebungen }); return z ? `<p class="bg-mc-summe"><b>Mini-Check: ${z.richtig} von ${z.gesamt} allein richtig</b></p>` : ''; })()}
     ${!bgGesperrt(id) && BG.zeit[id] ? zeitBox(id) : ''}
     <section class="karte bg-allg"><h3 class="bg-h3">Zum Schluss</h3>${bgAllgemeinFelder(id, e, A.BOGEN_ENDE, false)}${bgSonst(id, e)}</section>
     ${BG.warnFehlt === id ? bgWarnBox(id) : ''}
@@ -1315,7 +1339,7 @@ function bgWarnBox(id) {
   const f = bgFehlend(id);
   return `<div class="bg-warn-overlay"><div class="bg-warn-box" role="alertdialog" aria-modal="true" aria-labelledby="bg-warn-t">
     <h2 id="bg-warn-t">Noch nicht alles ausgewählt</h2>
-    <p>Bei ${f.length === 1 ? 'Übung' : 'den Übungen'} <b>${f.map(esc).join(', ')}</b> ist noch kein Ergebnis gewählt.</p>
+    <p>Bei ${f.length === 1 ? 'Übung' : 'den Übungen'} <b>${f.map(esc).join(', ')}</b> ist noch kein Ergebnis gewählt${f.some(n => (bgUeInfo(id, n) || {}).mcTeile) ? ' (beim Mini-Check: noch nicht jede Teilaufgabe)' : ''}.</p>
     <p>Wenn du trotzdem speicherst, zählen ${f.length === 1 ? 'sie' : 'diese Übungen'} als „klappt“.</p>
     <div class="knopf-reihe"><button class="knopf" data-act="bgWarnZu">Abbrechen</button><button class="knopf haupt" data-act="bgSpeichern" data-id="${esc(id)}" data-trotzdem="1">Trotzdem speichern</button></div></div></div>`;
 }
@@ -3591,6 +3615,8 @@ document.addEventListener('click', (ev) => {
     case 'bgZeitEnde': { const f = document.getElementById('bgz-ende-' + el.dataset.id); bgZeit(el.dataset.id, 'ende', f && f.value); break; }
     case 'foDrucken': foDrucken(el.dataset.id); break;
     case 'bgWert': { const e = bgEntwurf(el.dataset.id); const k = el.dataset.k; let v = el.dataset.v; if (k === 'dauer') { v = Number(v); dauerSetzen(e, e.dauer === v ? 0 : v); } else e[k] = v; if (k === 'von') { try { localStorage.setItem('bogen-von', v); } catch (x) {} } bgSichern(el.dataset.id, e); zeichne(); break; }
+    case 'bgMcAllein': mcSetzen(el.dataset.id, el.dataset.nr, el.dataset.l, 'allein', el.dataset.v); zeichne(); break;
+    case 'bgMcDanach': mcSetzen(el.dataset.id, el.dataset.nr, el.dataset.l, 'danach', el.dataset.v); zeichne(); break;
     case 'bgErg': { const e = bgEntwurf(el.dataset.id), u = bgUe(e, el.dataset.nr); u.ergebnis = el.dataset.v; u.gewaehlt = true; bgSichern(el.dataset.id, e); zeichne(); break; }
     case 'bgChip': { const e = bgEntwurf(el.dataset.id), u = bgUe(e, el.dataset.nr), c = el.dataset.v; u.chips = u.chips.includes(c) ? u.chips.filter(x => x !== c) : [...u.chips, c]; bgSichern(el.dataset.id, e); zeichne(); break; }
     case 'bgZeig': { const k = el.dataset.id + '|' + el.dataset.nr; BG.zeig[k] = BG.zeig[k] === el.dataset.w ? null : el.dataset.w; zeichne(); break; }

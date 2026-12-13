@@ -895,3 +895,10 @@ details.experte > summary { cursor: pointer; font-weight: 700; padding: 8px 0; l
 .tw-karte { overflow-x: auto; background: #05060C; border-radius: 12px; }
 .tw-karte svg { display: block; }
 .tw-e h2.abschnitt-in { font-size: 17px; margin: 0 0 6px; }
+/* Auftrag 87: Mini-Check je Teilaufgabe */
+.bg-mc-hinweis { margin: 4px 0 8px; padding: 8px 10px; border-radius: 8px; background: #fff6dc; font-size: 14px; }
+.bg-mc-teil { border-top: 1px solid rgba(0,0,0,.08); padding: 8px 0 4px; }
+.bg-mc-teil.offen .bg-mc-l { color: #b3261e; }
+.bg-mc-l { display: inline-block; min-width: 1.6em; margin-bottom: 4px; }
+.bg-mc-zeile { display: grid; grid-template-columns: 58px 1fr; align-items: center; gap: 6px; margin: 3px 0; }
+.bg-mc-summe { margin: 6px 0 10px; }

@@ -756,20 +756,62 @@ export function bogenNorm(b) {
   if (!b || b.format !== 'bogen-1' || !b.id || !Array.isArray(b.uebungen)) return null;
   return { ...b, uebungen: b.uebungen.filter(u => u && u.nr != null).map(u => {
     const bonus = (Array.isArray(u.teile) ? u.teile : []).filter(t => t && t.bonus === true).map(t => String(t.l || '')).filter(Boolean);
-    return { ...u, nr: String(u.nr), ...(bonus.length ? { bonusTeile: bonus } : {}) };
+    // Auftrag 87: Mini-Check-Übung, Rückmeldung je Teilaufgabe (teile[].l)
+    const mc = u.minicheck === true ? (Array.isArray(u.teile) ? u.teile : []).map(t => String((t && t.l) || '')).filter(Boolean) : [];
+    return { ...u, nr: String(u.nr), ...(bonus.length ? { bonusTeile: bonus } : {}), ...(mc.length ? { mcTeile: mc } : {}) };
   }) };
+}
+// ---------- Mini-Check (Auftrag 87): je Teilaufgabe erst allein, dann danach ----------
+export const MC_ALLEIN = ['richtig', 'falsch', 'leer'];
+export const MC_DANACH = ['mit Hilfe', 'nicht verstanden'];
+export const MC_ALLEIN_ZEICHEN = { richtig: '✓', falsch: '✗', leer: 'leer' };
+// Teilaufgabe fertig: allein gewählt, bei falsch/leer auch danach
+export const mcTeilFertig = (t) => !!(t && MC_ALLEIN.includes(t.allein) && (t.allein === 'richtig' || MC_DANACH.includes(t.danach)));
+export const mcFertig = (teile, labels) => labels.length > 0 && labels.every(l => mcTeilFertig(teile && teile[l]));
+// Ergebnis der Übung aus den Teilaufgaben: alle richtig → klappt; sonst kein „nicht verstanden“ → mit Hilfe; sonst nicht verstanden
+export function mcErgebnis(teile) {
+  const w = Object.values(teile || {}).filter(t => t && MC_ALLEIN.includes(t.allein));
+  if (!w.length) return null;
+  if (w.every(t => t.allein === 'richtig')) return 'klappt';
+  return w.some(t => t.allein !== 'richtig' && t.danach === 'nicht verstanden') ? 'nicht verstanden' : 'mit Hilfe';
+}
+export function mcNorm(teile) {
+  const out = {};
+  for (const [l, t] of Object.entries(teile || {})) {
+    if (!t || !MC_ALLEIN.includes(t.allein)) continue;
+    out[l] = { allein: t.allein, ...(t.allein !== 'richtig' && MC_DANACH.includes(t.danach) ? { danach: t.danach } : {}) };
+  }
+  return out;
+}
+// „Mini-Check: n von m allein richtig“ über alle Mini-Check-Übungen eines Feedbacks
+export function mcZusammenfassung(b, fb) {
+  let n = 0, m = 0;
+  for (const u of (b ? b.uebungen : [])) {
+    if (!u.mcTeile) continue;
+    const t = fb && fb.uebungen && fb.uebungen[u.nr] && fb.uebungen[u.nr].teile;
+    if (!t) continue;
+    for (const l of u.mcTeile) { if (!t[l]) continue; m++; if (t[l].allein === 'richtig') n++; }
+  }
+  return m ? { richtig: n, gesamt: m } : null;
+}
+// Kurztext je Teilaufgabe: „a ✓ · b ✗ danach mit Hilfe · c leer, nicht verstanden“
+export function mcText(teile, labels) {
+  return (labels || Object.keys(teile || {})).map(l => { const t = (teile || {})[l]; if (!t || !t.allein) return `${l} offen`;
+    return `${l} ${MC_ALLEIN_ZEICHEN[t.allein]}${t.danach ? (t.allein === 'leer' ? ', ' : ' danach ') + t.danach : ''}`; }).join(' · ');
 }
 // Entwurf → Datei bogen-feedback-1. Übungen ohne Eintrag (klappt, keine Beobachtung, keine Notiz, kein Foto) fallen weg.
 export function bogenFeedbackDatei(kind, id, e, jetzt = new Date()) {
   const uebungen = {};
   for (const [nr, x] of Object.entries(e.uebungen || {})) {
-    const ergebnis = BOGEN_ERGEBNISSE.includes(x.ergebnis) ? x.ergebnis : 'klappt';
+    const teile = x.teile ? mcNorm(x.teile) : null;
+    const ergebnis = (teile && mcErgebnis(teile)) || (BOGEN_ERGEBNISSE.includes(x.ergebnis) ? x.ergebnis : 'klappt');
     const chips = (x.chips || []).filter(c => BOGEN_CHIPS.includes(c));
     const notiz = String(x.notiz || '').trim();
     const fotos = (x.fotos || []).map(f => typeof f === 'string' ? f : f.name).filter(Boolean);
     const bonus = x.bonus && BOGEN_BONUS.includes(x.bonus.ergebnis) ? { ergebnis: x.bonus.ergebnis, ...(String(x.bonus.notiz || '').trim() ? { notiz: String(x.bonus.notiz).trim() } : {}) } : null;
-    if (ergebnis === 'klappt' && !chips.length && !notiz && !fotos.length && !bonus) continue;
-    uebungen[nr] = { ergebnis, ...(chips.length ? { chips } : {}), ...(notiz ? { notiz } : {}), ...(fotos.length ? { fotos } : {}), ...(bonus ? { bonus } : {}) };
+    const mitTeilen = teile && Object.keys(teile).length;
+    if (ergebnis === 'klappt' && !chips.length && !notiz && !fotos.length && !bonus && !mitTeilen) continue;
+    uebungen[nr] = { ergebnis, ...(mitTeilen ? { teile } : {}), ...(chips.length ? { chips } : {}), ...(notiz ? { notiz } : {}), ...(fotos.length ? { fotos } : {}), ...(bonus ? { bonus } : {}) };
   }
   const off = -jetzt.getTimezoneOffset(), p = (n) => String(Math.floor(Math.abs(n))).padStart(2, '0');
   const lokal = new Date(jetzt.getTime() + off * 60000).toISOString().slice(0, 19) + (off >= 0 ? '+' : '-') + p(off / 60) + ':' + p(off % 60);
@@ -785,7 +827,7 @@ export function bogenFeedbackDatei(kind, id, e, jetzt = new Date()) {
 export function bogenFeedbackEntwurf(f) {
   if (!f || f.format !== 'bogen-feedback-1') return null;
   const uebungen = {};
-  for (const [nr, x] of Object.entries(f.uebungen || {})) uebungen[nr] = { ergebnis: x.ergebnis || 'klappt', chips: x.chips || [], notiz: x.notiz || '', fotos: (x.fotos || []).map(name => ({ name })), ...(x.bonus && x.bonus.ergebnis ? { bonus: { ergebnis: x.bonus.ergebnis, notiz: x.bonus.notiz || '' } } : {}) };
+  for (const [nr, x] of Object.entries(f.uebungen || {})) uebungen[nr] = { ergebnis: x.ergebnis || 'klappt', chips: x.chips || [], notiz: x.notiz || '', fotos: (x.fotos || []).map(name => ({ name })), ...(x.teile ? { teile: mcNorm(x.teile), mcFertig: true } : {}), ...(x.bonus && x.bonus.ergebnis ? { bonus: { ergebnis: x.bonus.ergebnis, notiz: x.bonus.notiz || '' } } : {}) };
   return { von: f.von || '', gemacht: f.gemacht, anfang: f.anfang || '', stimmung: f.stimmung || '', hinweisblatt: f.hinweisblatt || '', formelsammlung: f.formelsammlung || '', dauer: f.dauer || null, ...(f.zeit ? { zeit: f.zeit } : {}), uebungen, sonst: f.sonst || '', gesehen: Object.keys(uebungen), frei: !!f.ohne_bogen };
 }
 
@@ -1058,6 +1100,6 @@ export const AMPEL = { 'klappt': 'gruen', 'mit Hilfe': 'gelb', 'nicht verstanden
 export function bogenAmpel(b, fb) {
   return (b ? b.uebungen : []).map(u => {
     const x = fb && fb.uebungen && fb.uebungen[u.nr];
-    return { nr: u.nr, titel: u.titel || '', ergebnis: fb ? (x && x.ergebnis) || 'klappt' : null, bonus: x && x.bonus ? x.bonus.ergebnis : (u.bonusTeile ? (fb ? 'offen' : null) : null), notiz: (x && x.notiz) || '' };
+    return { nr: u.nr, titel: u.titel || '', ergebnis: fb ? (x && x.ergebnis) || 'klappt' : null, ...(x && x.teile ? { teile: x.teile, mcTeile: u.mcTeile } : {}), bonus: x && x.bonus ? x.bonus.ergebnis : (u.bonusTeile ? (fb ? 'offen' : null) : null), notiz: (x && x.notiz) || '' };
   });
 }
