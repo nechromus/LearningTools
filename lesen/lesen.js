@@ -17,7 +17,7 @@ import * as EN from './entscheidung.js';
 import { allesNeuLaden } from '../js/neuladen.js';
 import * as FB from '../js/feedback.js';
 
-export const LESE_VERSION = '0.19.0';
+export const LESE_VERSION = '0.20.0';
 // Messpunkte Ladezeit (21.11.): Start, Hochladen, Inhalt, Abschicken. Testgeräte laden keine Messung hoch.
 M.init({ app: 'lesen', version: LESE_VERSION });
 const KEY = 'archiv-v1', LOG_KEY = 'archiv-v1-log';
@@ -564,9 +564,12 @@ function karteStarten(story, wahl, textId = null) {
   const wieder = f.zurueck[q.id] || null;
   // Auftrag 85: Längen-Zuschlag nur für die erste Karte zu einem Text (nicht „Noch eine Frage“, nicht, wenn der Text heute schon offen war)
   const woerter = KL.woerterVon(t), laengeF = imText === 1 && !vorher ? KL.laengeFaktor(woerter) : 1;
-  A = { woerter, laengeF, nr: f.karte, platz: f.runde.karten, story, text: t.id, frage: q.id, typ: q.typ, stufe: pl.stufe, geruest: pl.geruest, sicher: pl.sicher, eingewoehnung: pl.eingewoehnung,
+  // Auftrag 86: erste Karte zu einem Text absatzweise (nicht „Noch eine Frage“, nicht, wenn der Text heute schon offen war)
+  const absatzweise = imText === 1 && !vorher;
+  A = { woerter, laengeF, abs: absatzweise ? { n: 1, gesamt: t.absaetze.length, fertig: false } : null, nr: f.karte, platz: f.runde.karten, story, text: t.id, frage: q.id, typ: q.typ, stufe: pl.stufe, geruest: pl.geruest, sicher: pl.sicher, eingewoehnung: pl.eingewoehnung,
     imText, anders: t.anders || null, phase: 'frage', versuch: 1, schonR: [], schonF: [], start: Date.now(), belegHinweis: false, leiter: false, nachgeschlagen: [], antwortGegeben: false, zfNr: 0 };
   neuZiehen(pl.stufe);
+  if (A.abs) absatzZeigen(t, 0);
   protokoll('lese_karte_start', { karte: A.nr, text: t.id, frage: q.id, v: q.v ?? null, tv: t.v ?? null, kv: q.kv, fragetyp: q.typ, stufe: pl.stufe, ...(pl.ersatz ? { stufe_ersatz: pl.gewuenscht } : {}), textstufe: t.textstufe, geruest: pl.geruest, typ_schritt: pl.schritt, story, beat: t.beat, platz: A.platz, neu_typ: pl.neu,
     ...(pl.sicher ? { sicher: true } : {}), ...(pl.eingewoehnung ? { eingewoehnung: true } : {}), ...(pl.neuZweiter ? { neu_typ_zweiter: true } : {}), frage_im_text: imText, ...(vorher ? { text_gelesen_vorher: true } : {}), woerter, laenge_faktor: laengeF, ...(t.anders ? { anderer_weg: { schluessel: t.anders.schluessel, wahl: t.anders.wahl } } : {}), wieder: !!wieder, ...(wieder ? { nach_karten: f.karte - wieder.karte } : {}), wahl });
   if (wieder) protokoll('lese_wiederkehr', { frage: q.id, nach_karten: f.karte - wieder.karte, nach_min: Math.round((Date.now() - new Date(wieder.t)) / 60000), ...(f.frei === q.id ? { engpass: true } : {}) });
@@ -581,6 +584,42 @@ function neuZiehen(abstand) {
   A.zugAbstand = (q.richtigAbstand || [])[z.r] ?? null;
   A.zugWortfallen = z.f.filter(i => q.falsch[i].fehlertyp === 'Wortfalle').length;
 }
+// ---------- Absatzweise lesen (Auftrag 86) ----------
+// Zuerst nur Absatz 1, darunter „Weiter lesen“ (gesperrt für Wörter : 3 s, mindestens 3 s; füllt sich sichtbar).
+// Nach dem letzten Absatz erscheint die Frage. Tippen in der Sperre zählt nicht (Knopf ist aus).
+const absWoerter = (t, i) => KL.woerterIn(t.saetze[i] ? t.saetze[i].join(' ') : '');
+function absatzZeigen(t, i) {
+  const w = absWoerter(t, i), sperre = KL.absatzSperreMs(w);
+  A.abs.akt = { i, woerter: w, sperre, seit: Date.now(), bis: Date.now() + sperre };
+}
+let absTimer = null;
+function absatzKnopf() {
+  clearTimeout(absTimer);
+  const k = document.getElementById('weiter-lesen'), a = A && A.abs && A.abs.akt;
+  if (!k || !a) return;
+  const rest = a.bis - Date.now();
+  if (rest <= 0) { k.disabled = false; k.classList.add('frei'); return; }
+  const fuell = k.querySelector('i');
+  if (fuell) { fuell.style.transition = 'none'; fuell.style.width = `${Math.max(0, 100 - rest / a.sperre * 100)}%`; void fuell.offsetWidth; fuell.style.transition = `width ${rest}ms linear`; fuell.style.width = '100%'; }
+  absTimer = setTimeout(absatzKnopf, rest + 30);
+}
+function weiterLesen() {
+  const a = A.abs.akt, t = INH.texte[A.text];
+  if (!a || Date.now() < a.bis) return;
+  protokoll('lese_absatz', { karte: A.nr, absatz: a.i, woerter: a.woerter, sperre_ms: a.sperre, ms: Date.now() - a.seit });
+  if (A.abs.n >= A.abs.gesamt) {
+    A.abs.fertig = true; A.abs.akt = null; A.gezeigt = Date.now();
+    protokoll('lese_text_fertig', { karte: A.nr, ms_gesamt: Date.now() - A.start });
+    return zeigeKarte();
+  }
+  A.abs.n += 1;
+  absatzZeigen(t, A.abs.n - 1);
+  zeigeKarte(false, false);
+  const el = document.querySelector(`[data-abs="${A.abs.n - 1}"]`);
+  if (el) el.scrollIntoView({ block: 'start', behavior: 'smooth' });
+}
+const absatzweiseLaeuft = () => !!(A && A.abs && !A.abs.fertig);
+
 // ---------- Entscheidungskarte (Auftrag 77, Fragetyp E1) ----------
 // Schritte: wählen (keine Wahl ist falsch) → „Warum?“ (3 Gründe, 2 Versuche, Lesestopp und Lesezeit wie bei den Fragen;
 // danach zeigt die App den Grund) → „Wo steht das?“ (Absatz, Gerüst nach Treppenschritt) → bestätigen.
@@ -596,8 +635,60 @@ function entscheidungStarten(w, wahl) {
     imText: 1, phase: 'e_wahl', versuch: 1, schonR: [], schonF: [], start: Date.now(), belegHinweis: false, leiter: false, nachgeschlagen: [], antwortGegeben: false, zfNr: 0, gezeigt: Date.now(),
     e: { serie: w.serie, schluessel: w.schluessel, wahl: null, q: null, lauf: null, erst: null, umentschieden: 0 } };
   protokoll('lese_karte_start', { karte: A.nr, text: t.id, frage: A.frage, v: null, tv: t.v ?? null, fragetyp: EN.TYP, entscheidung: w.schluessel, serie: w.serie, geruest: ts.geruest, typ_schritt: ts.schritt, story: t.story, beat: t.beat, platz: A.platz, neu_typ: ts.neu, frage_im_text: 1, wieder: false, wahl });
+  // Auftrag 86: zuerst der Bildschirm „Jetzt entscheidest du“ (3 s gesperrt)
+  A.phase = 'e_intro'; A.introSeit = Date.now();
   sichern();
+  zeigeEntscheidungIntro();
+}
+let eIntroTimer = null;
+function zeigeEntscheidungIntro() {
+  ansicht = 'karte';
+  laufendMerken();
+  const t = INH.texte[A.text], sk = styleVon(t.story), s = storyVon(t.story) || {};
+  bodyStyle(sk);
+  const rest = A.introSeit + KL.E_INTRO_MS - Date.now();
+  $app.innerHTML = `<div class="screen les st-${sk}${test() ? ' test' : ''}">
+    <div class="top"><button class="ctl-t" data-act="start">‹ Start</button></div>
+    <div class="meta">${esc(s.titel || '')} · Folge ${t.beat}</div>
+    <div class="e-intro">
+      <h2 class="e-intro-titel">Jetzt entscheidest du</h2>
+      <p>Das ist keine Quizfrage. Es gibt kein Richtig oder Falsch.</p>
+      <p>Die Geschichte geht so weiter, wie du entscheidest.</p>
+      <button class="weiter weiter-lesen${rest <= 0 ? ' frei' : ''}" id="e-intro-knopf" data-act="eIntro"${rest <= 0 ? '' : ' disabled'}><i aria-hidden="true"></i><span>Ich entscheide</span></button>
+    </div>
+  </div>`;
+  window.scrollTo(0, 0);
+  clearTimeout(eIntroTimer);
+  if (rest > 0) {
+    const k = document.getElementById('e-intro-knopf'), fuell = k.querySelector('i');
+    fuell.style.width = `${Math.max(0, 100 - rest / KL.E_INTRO_MS * 100)}%`; void fuell.offsetWidth;
+    fuell.style.transition = `width ${rest}ms linear`; fuell.style.width = '100%';
+    eIntroTimer = setTimeout(() => { if (k.isConnected) { k.disabled = false; k.classList.add('frei'); } }, rest + 30);
+  }
+}
+function eIntroWeiter() {
+  if (Date.now() < A.introSeit + KL.E_INTRO_MS) return;
+  protokoll('lese_entscheidung_intro', { karte: A.nr, schluessel: A.e.schluessel, ms: Date.now() - A.introSeit });
+  A.phase = 'e_wahl'; A.gezeigt = Date.now();
   zeigeKarte(true);
+}
+// Auftrag 86: nach „So machen wir es“ eigener Bildschirm „Deine Entscheidung zählt.“
+function zeigeEntscheidungZaehlt() {
+  ansicht = 'karte';
+  const t = INH.texte[A.text], sk = styleVon(t.story), o = eOption();
+  bodyStyle(sk);
+  protokoll('lese_entscheidung_bestaetigt_gezeigt', { karte: A.nr, schluessel: A.e.schluessel });
+  $app.innerHTML = `<div class="screen les st-${sk}${test() ? ' test' : ''}">
+    <div class="top"><button class="ctl-t" data-act="start">‹ Start</button></div>
+    <div class="e-intro">
+      <h2 class="e-intro-titel">Deine Entscheidung zählt.</h2>
+      <p class="e-satz">${esc(o.satz || o.text)}</p>
+      <p>Die Geschichte geht jetzt so weiter.</p>
+      ${A.lohnPlus > 0 ? `<span class="lohn">+${minTxt(A.lohnPlus)}</span>` : ''}
+      <button class="weiter" data-act="eZaehltWeiter">Weiter</button>
+    </div>
+  </div>`;
+  window.scrollTo(0, 0);
 }
 const eOption = () => { const t = INH.texte[A.text]; return t.entscheidung.optionen.find(o => o.wahl === A.e.wahl); };
 function eZug() {
@@ -661,7 +752,7 @@ function eBestaetigt() {
   sichern();
   inhaltNeuRechnen();
   if (!test()) syncen();
-  zeigeKarte();
+  zeigeEntscheidungZaehlt();
 }
 function eTeil(q, t) {
   const e = t.entscheidung, o = A.e.wahl ? eOption() : null;
@@ -722,7 +813,7 @@ function entscheidungOeffnen(serie, wahl) {
 // Auftrag 66: laufende Karte merken, damit ein Abbruch (Start, App neu, im Hintergrund beendet) im Protokoll steht
 function laufendMerken() {
   if (!A || A.phase === 'fertig') { if (S.laufend) { S.laufend = null; sichern(); } return; }
-  S.laufend = { karte: A.nr, frage: A.frage, phase: A.phase, versuch: A.versuch, start: A.start, zuletzt: Date.now(), hintergrund: !!(S.laufend && S.laufend.karte === A.nr && S.laufend.hintergrund) };
+  S.laufend = { karte: A.nr, frage: A.frage, phase: absatzweiseLaeuft() ? 'lesen' : A.phase, versuch: A.versuch, start: A.start, zuletzt: Date.now(), hintergrund: !!(S.laufend && S.laufend.karte === A.nr && S.laufend.hintergrund) };
   sichern();
 }
 function abbruch(grund, l = S.laufend) {
@@ -742,7 +833,7 @@ function glossiert(html, glossar, tippbar = true) {
   }
   return html;
 }
-function zeigeKarte(nachOben = false) {
+function zeigeKarte(nachOben = false, scrollen = true) {
   ansicht = 'karte';
   laufendMerken();
   const q = qAkt(), t = INH.texte[A.text], f = fs();
@@ -752,7 +843,8 @@ function zeigeKarte(nachOben = false) {
   const satzMark = ['leiter2', 'leiterHinweis', 'merksatz', 'aufloesung', 'e_grundZeigen'].includes(A.phase) ? q.belegSatz : null;
   const tippbar = A.phase === 'beleg' || A.phase === 'belegHinweis' || A.phase === 'belegMarkiert';
   const belegGesperrt = tippbar && A.sperreWo === belegKey() && A.sperreBis && Date.now() < A.sperreBis;   // Auftrag 84
-  const absaetze = t.absaetze.map((_, i) => {
+  const sichtbar = absatzweiseLaeuft() ? A.abs.n : t.absaetze.length;   // Auftrag 86
+  const absaetze = t.absaetze.slice(0, sichtbar).map((_, i) => {
     const cls = ['abs', i === b && um ? 'um' : '', i === b && (A.phase === 'stopp' || A.geruest === 1) ? 'mark' : '', tippbar ? 'tippbar' : '', belegGesperrt ? 'gesperrt' : '', A.phase === 'belegMarkiert' && i !== b ? 'aus' : ''].filter(Boolean).join(' ');
     const inner = glossiert(satzHtml(t, i, i === b ? satzMark : null), t.glossar, !tippbar);
     return tippbar ? `<div class="${cls}" data-act="absatz" data-i="${i}" data-abs="${i}" role="button" tabindex="0"><span class="nr">Absatz ${i + 1}</span>${inner}</div>` : `<p class="${cls}" data-abs="${i}"><span class="nr">Absatz ${i + 1}</span>${inner}</p>`;
@@ -776,14 +868,19 @@ function zeigeKarte(nachOben = false) {
     ${t.bisher ? `<div class="bis b-${sk}">${iconHtml(t.story, false)}<div><b>Bisher:</b> ${esc(t.bisher)}</div></div>` : ''}
     <h2 class="les-titel">${esc(t.titel)}</h2>
     ${st.orn ? `<div class="trenner" aria-hidden="true">${st.orn}</div>` : ''}
-    ${bild}${absaetze}${kasten}
-    ${frageTeil(q, t)}
+    ${bild}${absaetze}${absatzweiseLaeuft() ? '' : kasten}
+    ${absatzweiseLaeuft() ? weiterLesenHtml() : frageTeil(q, t)}
   </div>`;
   bilderEinsetzen();
   if (nachOben) window.scrollTo(0, 0);
-  else { const z = document.querySelector('[data-ziel]'); if (z) z.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }
+  else if (scrollen) { const z = document.querySelector('[data-ziel]'); if (z) z.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }
   if (A.phase === 'stopp') stoppBalken();
+  if (absatzweiseLaeuft()) absatzKnopf();
   gelesenBeobachten();
+}
+function weiterLesenHtml() {
+  const letzter = A.abs.n >= A.abs.gesamt, frei = A.abs.akt && Date.now() >= A.abs.akt.bis;
+  return `<button class="weiter weiter-lesen${frei ? ' frei' : ''}" id="weiter-lesen" data-act="weiterLesen"${frei ? '' : ' disabled'}><i aria-hidden="true"></i><span>${letzter ? 'Zur Frage' : 'Weiter lesen'}</span></button>`;
 }
 // Auftrag 66 („gut“): bis zu welchem Absatz der Text vor der ersten Antwort zu sehen war (mindestens zur Hälfte im Bild oder das halbe Bild füllend)
 let absBeob = null;
@@ -1408,6 +1505,9 @@ document.addEventListener('click', async (ev) => {
     // Auftrag 77: Entscheidung
     case 'entscheidung': { const w = ansicht === 'karte' ? 'weiter' : ansicht === 'kanal' ? 'kanal' : 'start'; if (ansicht === 'karte' && A) protokoll('lese_wahl', { art: 'entscheidung', story: A.story }); entscheidungOeffnen(el.dataset.s, w); break; }
     case 'eWahl': if (A && A.e && A.phase === 'e_wahl') eWahl(el.dataset.w); break;
+    case 'eIntro': if (A && A.e && A.phase === 'e_intro') eIntroWeiter(); break;
+    case 'eZaehltWeiter': if (A && A.e && A.phase === 'fertig') zeigeKarte(true); break;
+    case 'weiterLesen': if (absatzweiseLaeuft()) weiterLesen(); break;
     case 'eGrundWeiter': if (A && A.e && A.phase === 'e_grundZeigen') eNachGrund(); break;
     case 'eJa': if (A && A.e && A.phase === 'e_bestaetigen') eBestaetigt(); break;
     case 'eNein': if (A && A.e && A.phase === 'e_bestaetigen') { A.e.umentschieden += 1; A.e.wahl = null; A.e.q = null; A.phase = 'e_wahl'; A.versuch = 1; A.belegHinweis = false; zeigeKarte(true); } break;

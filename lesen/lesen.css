@@ -306,3 +306,15 @@ body.archiv[data-style="tv"] .modal-box .btn:not(.btn-haupt) { color: #1E2A2B; }
 .archiv .tv-wartet { border: 1.5px solid var(--tv-ak); }
 .archiv .tv-premiere.tv-wartet .tv-pr-ic { filter: none; }
 .archiv .tv-premiere.tv-wartet small:last-child { color: var(--tv-ak); font-weight: 700; }
+/* Auftrag 86: absatzweise lesen („Weiter lesen“ füllt sich während der Lesezeit) und Entscheidungs-Bildschirme */
+.archiv .les .weiter-lesen { position: relative; overflow: hidden; margin: 14px 0 24px; background: #9AA3D6; transition: background .2s; }
+.archiv .les .weiter-lesen > i { position: absolute; left: 0; top: 0; bottom: 0; width: 0; background: #33408F; }
+.archiv .les .weiter-lesen > span { position: relative; }
+.archiv .les .weiter-lesen.frei { background: #33408F; }
+.archiv .les .weiter-lesen:disabled { cursor: default; }
+.archiv .les .e-intro { margin: 18vh 0 24px; text-align: center; }
+.archiv .les .e-intro p { font-size: 18px; margin: 8px 0; }
+.archiv .les .e-intro .e-satz { font-size: 21px; }
+.archiv .les .e-intro .lohn { display: inline-block; margin: 8px 0; }
+.archiv .les .e-intro .weiter { margin-top: 22px; }
+.archiv .les .e-intro-titel { font-size: 32px; line-height: 1.15; margin: 0 0 16px; color: var(--s-ak-t); }
